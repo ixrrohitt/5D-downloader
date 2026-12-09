@@ -77,6 +77,9 @@ class MainActivity : Activity() {
                     // "watch without downloading": media is fetched by the app (with the right headers) and handed to the player
                     if (r.url.host == "appassets.androidplatform.net" && path.startsWith("/stream/"))
                         return Engine.openStream(path.removePrefix("/stream/"), r.requestHeaders["Range"])
+                    // caption files for the player
+                    if (r.url.host == "appassets.androidplatform.net" && path.startsWith("/sub/"))
+                        return Engine.openSub(path.removePrefix("/sub/"))
                     return loader.shouldInterceptRequest(r.url)
                 }
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -139,6 +142,10 @@ class MainActivity : Activity() {
         @JavascriptInterface fun startProbe(text: String, cookies: String): String = Engine.startProbe(text, cookies)
         @JavascriptInterface fun startDownload(json: String): String = Engine.startDownload(json)
         @JavascriptInterface fun startStream(json: String): String = Engine.startStream(json)
+        @JavascriptInterface fun startWatch(json: String): String = Engine.startWatch(json)
+        @JavascriptInterface fun listJobs(): String = Engine.listJobs()
+        /** Engine feature level: 2 = downloads dock (per-file rows, parallel workers), watch player with quality/audio/captions. */
+        @JavascriptInterface fun engineApi(): String = "2"
         @JavascriptInterface fun streamLog(): String = Engine.streamLog()
         @JavascriptInterface fun getJob(id: String): String = Engine.getJob(id)
         @JavascriptInterface fun cancel(id: String) = Engine.cancel(id)

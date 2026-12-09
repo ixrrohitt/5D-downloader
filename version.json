@@ -1,8 +1,9 @@
 {
-  "version": 8,
-  "apk_version": 8,
+  "version": 9,
+  "apk_version": 9,
+  "min_apk": 9,
   "files": [
     "index.html"
   ],
-  "notes": "Universal build: Android 7+ and every CPU type."
+  "notes": "Downloads dock (many at once, pause/resume, per-file rows), parallel workers, list filter + ALL/NONE, new Watch player (quality, audio tracks, captions). Needs app build 9."
 }

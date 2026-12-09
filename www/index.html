@@ -35,13 +35,24 @@ input{flex:1;background:none;border:0;outline:0;color:var(--tx);font:300 19px ui
 .launch:hover .la{transform:translate3d(6px,0,0)}.launch:active{filter:brightness(.88);box-shadow:inset 6px 6px 16px rgba(0,0,0,.5)}
 .cancel{color:#ff6b8a;padding:13px 30px;font-size:12px;transition:box-shadow .3s,color .3s,background .3s}.cancel.arm{color:#fff;background:#3a0f1c}.cancel:disabled{opacity:.6;cursor:wait}
 .err{color:#ff6b8a;font-size:13px;min-height:19px;max-width:84vw;white-space:pre-wrap}
-.cards{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x proximity;padding:16px 26px 22px;width:100%;justify-content:safe center;scrollbar-width:none}
-.cards::-webkit-scrollbar{display:none}
-.cd{flex:0 0 172px;scroll-snap-align:center;border-radius:22px;overflow:hidden;background:var(--sf);box-shadow:var(--out);cursor:pointer;text-align:left;transition:transform .5s var(--e),box-shadow .35s,opacity .35s;opacity:.5;contain:layout paint}
-.cd.a{animation:cin .8s var(--e) backwards;animation-delay:calc(var(--i)*55ms)}@keyframes cin{from{opacity:0;transform:translate3d(0,40px,0) scale(.85)}}
-.cd.sel{opacity:1;box-shadow:var(--in),0 0 0 2px rgba(0,229,255,.55);transform:scale(.96)}
-.cd img,.cd .th{width:100%;height:96px;object-fit:cover;display:block;background:linear-gradient(135deg,var(--ac),var(--hot))}
-.cd b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:500 12px/1.35 ui-sans-serif;padding:10px 12px 12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:10px;width:min(980px,94vw);max-height:clamp(120px,26vh,300px);overflow-y:auto;padding:6px 6px 10px;scrollbar-width:thin;scrollbar-color:#2c2e52 transparent;text-align:left}
+.cd{display:flex;align-items:center;gap:11px;padding:8px 12px 8px 8px;border-radius:18px;background:var(--sf);box-shadow:var(--out);cursor:pointer;opacity:.6;transition:transform .4s var(--e),box-shadow .3s,opacity .3s;content-visibility:auto;contain-intrinsic-size:auto 64px}
+.cd:hover{opacity:.92}.cd.x{display:none}
+.cd.a{animation:cin .8s var(--e) backwards;animation-delay:calc(var(--i)*40ms)}@keyframes cin{from{opacity:0;transform:translate3d(0,26px,0) scale(.9)}}
+.cd.sel{opacity:1;box-shadow:var(--in),0 0 0 1.5px rgba(0,229,255,.5)}
+.cd img,.cd .th{flex:0 0 48px;width:48px;height:48px;border-radius:13px;object-fit:cover;box-shadow:2px 2px 6px var(--lo)}
+.cd img{display:block}
+.cd .th{display:grid;place-items:center;background:linear-gradient(135deg,var(--ac),var(--hot));font:800 14px ui-sans-serif;color:#fff}
+.cd .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cd b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:600 12.5px/1.3 ui-sans-serif;padding:0}
+.cd small{color:var(--mu);font:500 11px ui-sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck{flex:0 0 22px;width:22px;height:22px;border-radius:50%;box-shadow:var(--in);display:grid;place-items:center;font:700 12px/1 ui-sans-serif;font-style:normal;color:transparent;transition:background .3s,color .3s}
+.cd.sel .ck{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#06060c}
+.tb{display:flex;gap:10px;align-items:center;width:min(980px,94vw)}
+.tb input{flex:1;min-width:0;background:var(--sf);box-shadow:var(--in);border-radius:99px;padding:10px 20px;font:400 14px ui-sans-serif,system-ui;color:var(--tx)}
+.tb input::placeholder{color:#5d5f88}.tb input:focus{box-shadow:var(--in),0 0 0 2px rgba(124,92,255,.6)}
+.pill.sm{padding:10px 20px;font-size:11.5px}
+@media(max-height:720px){#s-choose .tile{padding:9px 10px 8px}#s-choose .tile svg{width:28px;height:28px}.cards{max-height:clamp(100px,24vh,190px)}.cd{padding:6px 12px 6px 6px}.tb input,.pill.sm{padding-top:8px;padding-bottom:8px}.launch{padding-top:10px;padding-bottom:10px}}
 .tiles{display:flex;gap:18px}
 .tile{width:min(172px,42vw);padding:18px 12px 16px;border:0;border-radius:26px;background:var(--sf);box-shadow:var(--out);color:var(--mu);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;transition:box-shadow .45s var(--e),color .4s,transform .6s var(--e)}
 .tile svg{width:34px;height:34px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .7s var(--e),stroke .4s}
@@ -71,6 +82,105 @@ pre{font:11px/1.65 ui-monospace,monospace;color:#8fe;white-space:pre-wrap;margin
 #bglog div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:lg .7s var(--e) backwards}@keyframes lg{from{opacity:0;transform:translate3d(0,8px,0)}}
 #bglog .warn{color:#fd6}#bglog .error{color:#f77}#bglog .ok{color:#7f9}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+
+#dock{position:fixed;top:calc(84px + env(safe-area-inset-top));right:16px;width:min(390px,92vw);max-height:calc(100vh - 150px);z-index:22;display:none;flex-direction:column;border-radius:22px;background:var(--sf);box-shadow:var(--out);overflow:hidden}
+#dock.on{display:flex}#dock.min #dl2{display:none}
+#dh{display:flex;gap:10px;align-items:center;padding:12px 16px;cursor:pointer;font:800 11px ui-sans-serif;letter-spacing:.2em;user-select:none}
+#dh span{margin-left:auto;color:var(--ac2)}
+#dl2{overflow-y:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
+.jb{flex-shrink:0;padding:10px 12px;border-radius:16px;background:#08080c;box-shadow:inset 3px 3px 8px #000,inset -2px -2px 6px rgba(255,255,255,.04);animation:pin .7s var(--e) backwards}
+.jt{display:flex;gap:8px;align-items:center}
+.jt b{flex:1;min-width:0;font:700 12.5px ui-sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jt em{font:900 13px ui-sans-serif;font-style:normal;color:#7fe3ff}
+.jbar{height:6px;border-radius:9px;background:#050508;margin:8px 0 6px;overflow:hidden}
+.jbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7c5cff,#00e5ff);transition:width .5s}
+.jb.pa .jbar i{background:#ffb020}.jb.ok .jbar i{background:#2bff9a}.jb.er .jbar i{background:#ff6b8a}
+.js{color:var(--mu);font:500 11px ui-sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ja{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.ja button,.ja a{border:0;border-radius:99px;padding:7px 14px;background:var(--sf);box-shadow:var(--out);color:var(--tx);font:700 11px ui-sans-serif;letter-spacing:.08em;cursor:pointer;text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ja button:active{box-shadow:var(--in)}.ja .x{color:#ff6b8a}
+.jd{display:none;margin-top:10px}.jb.open .jd{display:block}
+.jsp{width:100%;height:34px;display:block}
+.jst{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;margin:6px 0 8px}
+.jst small{display:block;color:var(--mu);font:600 9px ui-sans-serif;letter-spacing:.1em;text-transform:uppercase}
+.jst b{font:800 12px ui-sans-serif;font-variant-numeric:tabular-nums}
+.jrw{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;scrollbar-width:thin}
+.jr{padding:7px 9px;border-radius:12px;background:#050508;box-shadow:inset 2px 2px 6px #000,inset -1px -1px 4px rgba(255,255,255,.04)}
+.jr1{display:flex;gap:8px;align-items:center}
+.jn{flex:1;min-width:0;font:700 11.5px ui-sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jp{font:900 12px ui-sans-serif;color:#7fe3ff}
+.jr2{color:var(--mu);font:500 10.5px ui-sans-serif;margin:2px 0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jc{width:100%;height:8px;display:block}
+.prow button.on{color:var(--ac2)}
+#pv::cue{background:rgba(0,0,0,.72);color:#fff;font:600 1.15em ui-sans-serif}
+.cd .pw{display:none;flex:0 0 26px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:10px;color:var(--ac2);box-shadow:var(--out)}
+.cd .pw:hover{color:#fff}
+#pl{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center}
+#pl.on{display:flex}
+#pbox{position:relative;width:min(1200px,100vw);max-height:100vh;aspect-ratio:16/9;background:#000;border-radius:18px;overflow:hidden;box-shadow:0 30px 90px #000,0 0 0 1px rgba(124,92,255,.25)}
+#pbox:fullscreen{width:100vw;height:100vh;border-radius:0;aspect-ratio:auto}
+#pbox:-webkit-full-screen{width:100vw;height:100vh;border-radius:0;aspect-ratio:auto}
+#pv{width:100%;height:100%;background:#000;object-fit:contain;display:block}
+#ptl{position:absolute;top:0;left:0;right:0;padding:16px 70px 30px 18px;font:700 15px ui-sans-serif;background:linear-gradient(#000a,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s;pointer-events:none}
+#psp{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--ac2);animation:psp .8s linear infinite;display:none;pointer-events:none}
+#psp.on{display:block}@keyframes psp{to{transform:rotate(360deg)}}
+#pbig{position:absolute;left:50%;top:50%;width:76px;height:76px;margin:-38px;border-radius:50%;border:0;background:rgba(11,11,16,.7);color:#fff;font-size:30px;cursor:pointer;display:none}
+#pbox.paused:not(.load) #pbig{display:block}
+.pctl{position:absolute;left:0;right:0;bottom:0;padding:34px 16px 12px;background:linear-gradient(transparent,#000c);transition:opacity .4s}
+#pbox.idle:not(.paused) .pctl,#pbox.idle:not(.paused) #ptl{opacity:0}
+#pbox.idle:not(.paused){cursor:none}
+.pseek{position:relative;height:16px;cursor:pointer;touch-action:none}
+.pseek::before{content:"";position:absolute;left:0;right:0;top:6px;height:4px;border-radius:9px;background:rgba(255,255,255,.18)}
+.pseek i{position:absolute;left:0;top:6px;height:4px;border-radius:9px;width:0}
+.pbuf{background:rgba(255,255,255,.3)}.pfill{background:linear-gradient(90deg,#7c5cff,#00e5ff)}
+.pseek:hover i{top:5px;height:6px}
+.prow{display:flex;align-items:center;gap:4px;margin-top:4px;font:600 12.5px ui-sans-serif}
+.prow button{background:none;border:0;color:#fff;font:700 14px ui-sans-serif;padding:7px 10px;border-radius:10px;cursor:pointer;min-width:38px}
+.prow button:hover{background:rgba(255,255,255,.12)}
+.prow .gap{flex:1}.prow input[type=range]{width:84px;accent-color:#00e5ff}
+.pmenu{position:absolute;right:14px;bottom:72px;min-width:210px;padding:8px;border-radius:16px;background:rgba(11,11,16,.96);box-shadow:var(--out);display:none;z-index:2}
+.pmenu{max-height:62%;overflow-y:auto}.pmenu.on{display:block}.pmenu h6{margin:8px 12px 2px;font:800 10px ui-sans-serif;letter-spacing:.16em;color:var(--mu)}.pmenu .mt{font:500 11px ui-sans-serif;color:var(--mu);font-style:normal;margin-left:6px}
+.pmenu button{display:flex;width:100%;justify-content:space-between;gap:16px;background:none;border:0;color:var(--tx);padding:9px 12px;border-radius:10px;font:600 13px ui-sans-serif;cursor:pointer}
+.pmenu button:hover{background:rgba(255,255,255,.08)}.pmenu button.on{color:var(--ac2)}
+.pmenu small{display:block;color:var(--mu);font:500 11px ui-sans-serif;padding:6px 12px 2px}
+@media(max-width:640px){#pbox{border-radius:0}.prow input[type=range]{display:none}}
+
+#dock{border-radius:24px;box-shadow:var(--out),0 0 0 1px rgba(124,92,255,.14)}
+#dh{padding:14px 18px;font:800 11px ui-sans-serif;letter-spacing:.22em}
+#dh span{padding:3px 10px;border-radius:99px;background:#050508;box-shadow:inset 2px 2px 5px #000,inset -1px -1px 3px rgba(255,255,255,.05);letter-spacing:.06em;font-size:10.5px}
+#dh span:empty{display:none}
+.jb{position:relative;overflow:hidden;padding:14px 14px 12px;border-radius:18px}
+.jb .glow{position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,#7c5cff,#00e5ff,#ff3d9a,transparent);background-size:200% 100%;animation:jbg 2.2s linear infinite}
+@keyframes jbg{to{background-position:-200% 0}}
+.jb.pa .glow,.jb.er .glow{animation:none;background:linear-gradient(90deg,transparent,#ffb020,transparent)}
+.jb.ok .glow{animation:none;background:linear-gradient(90deg,transparent,#2bff9a,transparent)}
+.jb .ic{display:flex;gap:2px;align-items:flex-end;height:18px;width:18px;flex:0 0 18px}
+.jb .ic i{flex:1;border-radius:2px;background:linear-gradient(180deg,#00e5ff,#7c5cff);height:30%;animation:jbe 1s ease-in-out infinite}
+.jb .ic i:nth-child(2){animation-delay:.18s}.jb .ic i:nth-child(3){animation-delay:.36s}
+@keyframes jbe{50%{height:100%}}
+.jb.pa .ic i,.jb.er .ic i{animation:none;height:50%;background:#ffb020}
+.jb.ok .ic i{animation:none;height:100%;background:#2bff9a}
+.jt em{font:900 22px/1 ui-sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums;background:linear-gradient(120deg,#7c5cff,#00e5ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.jb.ok .jt em{background:none;-webkit-text-fill-color:#2bff9a;color:#2bff9a}
+.jb.er .jt em{background:none;-webkit-text-fill-color:#ff6b8a;color:#ff6b8a}
+.jbar{height:10px;border-radius:99px;margin:10px 0 9px;box-shadow:inset 2px 2px 5px #000,inset -1px -1px 4px rgba(255,255,255,.05)}
+.jbar i{border-radius:99px;background:linear-gradient(90deg,#7c5cff,#00e5ff,#7c5cff);background-size:200% 100%;animation:jbf 1.6s linear infinite}
+@keyframes jbf{to{background-position:-200% 0}}
+.jb.pa .jbar i,.jb.er .jbar i{animation:none}
+.jb.ok .jbar i{animation:none;background:linear-gradient(90deg,#16c784,#2bff9a)}
+.jch{display:flex;gap:6px;flex-wrap:wrap}
+.jch span{padding:3px 10px;border-radius:99px;background:#050508;box-shadow:inset 2px 2px 5px #000,inset -1px -1px 3px rgba(255,255,255,.05);font:700 10.5px ui-sans-serif;color:#cfd2ff;font-variant-numeric:tabular-nums}
+.jch span:empty{display:none}
+.js{margin-top:7px}
+.jr{animation:pin .5s var(--e) backwards}
+.jbar i,.jb .ic i{will-change:transform}
+@media(prefers-reduced-motion:reduce){.jb .glow,.jb .ic i,.jbar i{animation:none}}
+
+body.app .cd .pw{display:grid}.cd .pw{cursor:pointer;box-shadow:var(--out)}
+#pfs{display:none}.toast{z-index:90}
+#dock{max-height:calc(100vh - 150px - env(safe-area-inset-top))}
+#pbox{max-height:100%}
+
 
 /* choose screen scrolls when it is tall (the other screens keep their original bottom-anchored layout);
    action buttons get their own non-overlapping area */
@@ -103,6 +213,7 @@ pre{font:11px/1.65 ui-monospace,monospace;color:#8fe;white-space:pre-wrap;margin
  <p class="hint">playlists · many links · drag &amp; drop</p><div class="err" id="fErr"></div></section>
 <section class="step" id="s-fetch"><div class="big" data-big>READ</div><p class="hint" id="fS">connecting</p><button class="lnk" id="cancelF">✕ cancel</button></section>
 <section class="step" id="s-choose"><div class="big" data-big>PICK</div><h2 class="t2" id="cT"></h2><p class="hint" id="cM"></p>
+ <div class="tb" id="tb"><input id="flt" placeholder="search in list…" autocomplete="off" spellcheck="false"><button class="pill sm" id="selAll">ALL</button><button class="pill sm" id="selNone">NONE</button></div>
  <div class="cards" id="cards"></div>
  <div class="tiles" id="tiles">
   <button class="tile on" data-v="video"><svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3.5"/><path d="M10 9.2v5.6l4.6-2.8z"/></svg><b>Video</b><small id="tV">MP4</small></button>
@@ -110,8 +221,17 @@ pre{font:11px/1.65 ui-monospace,monospace;color:#8fe;white-space:pre-wrap;margin
  <div class="chips" id="chips"></div>
  <div class="usage" id="usage"></div><p class="hint small" id="qinfo"></p>
  <div class="acts"><button class="launch" id="goD"><span class="lt"><b>Download</b><small id="lsz">—</small></span><i class="la">→</i></button><button class="lnk" id="watch">▶ Watch without downloading</button><button class="lnk" id="back">← new link</button></div></section>
-<section class="step" id="s-prog"><div id="pnum" data-big>0%</div><h2 class="t2" id="pT">Downloading</h2><p class="hint" id="pS"></p><p class="hint small" id="pF"></p><div class="acts"><button class="pill" id="pause">⏸ PAUSE</button><button class="pill" id="bgGo" style="display:none">⏸ keep paused · new link</button><button class="pill cancel" id="cancel">✕ CANCEL</button></div></section>
-<section class="step" id="s-done"><div class="big" data-big>DONE</div><div class="dl" id="links"></div><button class="pill mag" id="again">+ ANOTHER</button></section>
+
+<div id="dock"><div id="dh"><b>DOWNLOADS</b><span id="dn"></span><i>&#9662;</i></div><div id="dl2"></div></div>
+<div id="pl"><div id="pbox" class="paused">
+ <video id="pv" playsinline></video><audio id="pa" preload="auto"></audio>
+ <div id="ptl"></div><div id="psp"></div><button id="pbig" aria-label="play">&#9654;</button>
+ <div class="pmenu" id="pmq"></div><input type="file" id="psf" accept=".srt,.vtt,.txt" hidden>
+ <div class="pctl"><div class="pseek" id="pseek"><i class="pbuf" id="pbuf"></i><i class="pfill" id="pfill"></i></div>
+  <div class="prow"><button id="ppl">&#9654;</button><span id="ptm">0:00 / 0:00</span><span class="gap"></span>
+   <button id="pmu">&#128266;</button><input type="range" id="pvol" min="0" max="1" step=".02" value="1">
+   <button id="pcc" title="captions">CC</button><button id="psd">1&times;</button><button id="pq">Auto</button><button id="pfs">&#9974;</button><button id="pcl">&#10005;</button></div></div>
+</div></div>
 
 <div class="shade" id="shade"></div>
 <aside class="sheet" id="sh-V"><h3>Vault</h3><div id="lib"></div></aside>
@@ -148,6 +268,12 @@ window.fetch=async(url,o={})=>{const u=typeof url==="string"?url:url.url;if(!u.s
   if(u==="/api/probe"&&m==="POST"){const d=JSON.parse(b);return J({job_id:A.startProbe(d.url||"",d.cookies_file||"")})}
   if(u.startsWith("/api/job/")){const s=A.getJob(u.split("/").pop());if(!s)return J({error:"unknown job"},404);const j=JSON.parse(s);if(j.kind==="probe"&&j.status==="probe_done")j.probe=buildProbe(j);delete j.raw;return J(j)}
   if(u==="/api/stream"&&m==="POST")return J({job_id:A.startStream(b)});
+  if(u==="/api/jobs")return J({jobs:typeof A.listJobs==="function"?JSON.parse(A.listJobs()):[]});
+  if(u==="/api/watch"&&m==="POST"){if(typeof A.startWatch!=="function")return J({error:"Install the new app build to use the player."},400);
+   const id=A.startWatch(b);for(let n=0;n<420;n++){await new Promise(r=>setTimeout(r,300));const s=A.getJob(id);if(!s)break;const j=JSON.parse(s);
+    if(j.status==="watch_done")return J(j.result);if(j.status==="error")return J({error:j.error||"Could not prepare the stream"},400)}
+   return J({error:"Timed out preparing the stream"},400)}
+  if(u.startsWith("/api/sub?"))return realFetch("/sub/"+encodeURIComponent(new URLSearchParams(u.split("?")[1]).get("t")||""));
   if(u==="/api/streamlog")return J(JSON.parse(A.streamLog()));
   if(u==="/api/download"&&m==="POST")return J({job_id:A.startDownload(b)});
   if(u==="/api/pause"&&m==="POST"){A.pause(JSON.parse(b).job_id);return J({ok:true})}
@@ -162,9 +288,9 @@ document.addEventListener("click",e=>{const a=e.target.closest("[data-uri]");if(
 /* updates straight from GitHub: UI script (OTA) + yt-dlp engine */
 const RAW="https://raw.githubusercontent.com/ixrrohitt/5D-downloader/main/";let latest=null,toasted=false;
 async function check(){try{const r=await realFetch(RAW+"version.json?t="+Date.now(),{cache:"no-store"});latest=await r.json()}catch(_){latest=null}render();return latest}
-function render(){const cur=+A.localVersion(),apk=+A.apkVersion(),nu=latest&&latest.version>cur,na=latest&&latest.apk_version>apk,b=$("#updBody");if(!b)return;
+function render(){const cur=+A.localVersion(),apk=+A.apkVersion(),na=latest&&latest.apk_version>apk,blocked=!!(latest&&latest.min_apk&&apk<latest.min_apk),nu=latest&&latest.version>cur&&!blocked,b=$("#updBody");if(!b)return;
  $("#bU").classList.toggle("new",!!(nu||na));if((nu||na)&&!toasted&&window.__toast){toasted=true;window.__toast("Update available — tap ⟳")}
- b.innerHTML=`<p class="hint">script v${cur} · app build ${apk} · engine ${esc(A.engineVersion())}</p>`+(latest?(nu?`<p class="t2">v${latest.version} available</p><p class="hint small" style="white-space:normal">${esc(latest.notes||"")}</p><button class="pill" id="uGo">UPDATE NOW</button>`:`<p class="t2">You’re up to date ✓</p>`):`<p class="hint">couldn’t reach GitHub</p>`)+(na?`<button class="pill" id="uApk">NEW APP BUILD ↗</button>`:"")+`<button class="pill" id="uEng">UPDATE YT-DLP ENGINE</button><button class="lnk" id="uChk">check again</button><br><button class="lnk" id="uRst">reset to bundled UI</button>`;
+ b.innerHTML=`<p class="hint">script v${cur} · app build ${apk} · engine ${esc(A.engineVersion())}</p>`+(latest?(blocked&&latest.version>cur?`<p class="t2">New UI needs the new app build</p><p class="hint small" style="white-space:normal">Install the new APK first (button below); the UI update unlocks after that.</p>`:nu?`<p class="t2">v${latest.version} available</p><p class="hint small" style="white-space:normal">${esc(latest.notes||"")}</p><button class="pill" id="uGo">UPDATE NOW</button>`:`<p class="t2">You’re up to date ✓</p>`):`<p class="hint">couldn’t reach GitHub</p>`)+(na?`<button class="pill" id="uApk">NEW APP BUILD ↗</button>`:"")+`<button class="pill" id="uEng">UPDATE YT-DLP ENGINE</button><button class="lnk" id="uChk">check again</button><br><button class="lnk" id="uRst">reset to bundled UI</button>`;
  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};on("#uGo",apply);on("#uApk",()=>A.openUrl("https://github.com/ixrrohitt/5D-downloader/releases/latest"));on("#uEng",engine);on("#uChk",check);on("#uRst",()=>{A.resetOta();A.reload()})}
 async function apply(){const b=$("#uGo");b.textContent="UPDATING…";b.disabled=true;try{for(const f of(latest.files||["index.html"])){const r=await realFetch(RAW+"www/"+f+"?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error(f+" "+r.status);const t=await r.text();if(!t.trim())throw new Error(f+" is empty");A.writeOta(f,t)}A.commitOta(String(latest.version));A.reload()}catch(e){window.__toast("Update failed: "+e.message);b.textContent="UPDATE NOW";b.disabled=false}}
 async function engine(){const b=$("#uEng");b.textContent="UPDATING ENGINE…";b.disabled=true;const id=A.startEngineUpdate();for(;;){await new Promise(r=>setTimeout(r,900));const j=JSON.parse(A.getJob(id)||"{}");if(j.status==="done"||j.status==="error"||!j.status){window.__toast(j.status==="done"?j.message:"Engine update failed: "+(j.error||"?"));break}}render()}
@@ -256,7 +382,7 @@ function frame(now){requestAnimationFrame(frame);if(document.hidden){last=now;re
  else drawN(P,cx+jit,cy,R,hue,pr,1,f4,f5);
  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx;p.y+=p.vy;p.vx*=.975;p.vy=p.vy*.975+.1;p.l-=dt*.45;if(p.l<=0){parts.splice(i,1);continue}g.fillStyle="hsla("+p.h+",100%,66%,"+p.l+")";g.beginPath();g.arc(p.x,p.y,1.6+p.l*3,0,6.283);g.fill()}
  for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.r+=dt*900;r.a-=dt*.8;if(r.a<=0){rings.splice(i,1);continue}if(r.r<0)continue;g.strokeStyle="hsla("+hue+",100%,70%,"+r.a+")";g.lineWidth=2.5;g.beginPath();g.arc(cx,cy,r.r,0,6.283);g.stroke()}
- const pc=Math.round(S.disp);if(pc!==lastPct){lastPct=pc;$("#pnum").textContent=pc+"%";if(S.busy)document.title=pc+"% · downloading"}
+ const pc=Math.round(S.disp);if(pc!==lastPct){lastPct=pc;{const pn=$("#pnum");if(pn)pn.textContent=pc+"%"}if(S.busy)document.title=pc+"% · downloading"}
  if(bigEl)bigEl.style.transform="translate3d("+(-tx*34).toFixed(1)+"px,"+(-ty*22).toFixed(1)+"px,0)";
  for(const m of MAG){if(!m.on)continue;const dx=mxp-m.cx,dy=myp-m.cy,d=Math.hypot(dx,dy),tg=d<140?[dx*.32,dy*.32]:[0,0];m.x+=(tg[0]-m.x)*q(9);m.y+=(tg[1]-m.y)*q(9);m.e.style.transform="translate3d("+m.x.toFixed(1)+"px,"+m.y.toFixed(1)+"px,0)"}}
 let mxp=-999,myp=-999;const MAG=$$(".mag").map(e=>({e,x:0,y:0,cx:0,cy:0,on:false}));
@@ -271,9 +397,14 @@ const selTxt=()=>{if(S.probe){$("#cM").textContent=(S.probe.videos.length===1?"1
 function rng(ix){const n=ix.map(i=>i+1).sort((a,b)=>a-b),o=[];let s=n[0],p=n[0];for(let i=1;i<n.length;i++){if(n[i]===p+1){p=n[i];continue}o.push(s===p?""+s:s+"-"+p);s=p=n[i]}o.push(s===p?""+s:s+"-"+p);return o.join(",")}
 function setMedia(v){S.media=v;$$("#tiles .tile").forEach(b=>b.classList.toggle("on",b.dataset.v===v));$("#chips").style.display=v==="audio"?"none":"";if($("#vfmt")){$("#vfmt").style.display=v==="audio"?"none":"";$("#afmt").style.display=v==="audio"?"":"none"}updAq(v==="audio");updateSizes()}
 $("#tiles").onclick=e=>{const b=e.target.closest("[data-v]");if(b){setMedia(b.dataset.v);tone(b.dataset.v==="audio"?700:500,.3)}};
-function showProbe(j){$("#cT").textContent=j.title;
- $("#cards").innerHTML=j.videos.map((v,i)=>`<div class="cd sel ${i<12?"a":""}" style="--i:${i}">${v.thumbnail?`<img loading="lazy" decoding="async" src="${esc(v.thumbnail)}" onerror="this.outerHTML='<div class=th></div>'">`:'<div class="th"></div>'}<b>${esc(v.title)}</b></div>`).join("");
- $$("#cards .cd").forEach(c=>c.onclick=()=>{c.classList.toggle("sel");selTxt();tone(c.classList.contains("sel")?740:420,.2)});selTxt();
+const fD=s=>s>0?((s/60|0)+":"+String(s%60|0).padStart(2,"0")):"";
+function showProbe(j){const sp=j.videos.length>0&&j.videos.every(v=>/^ytsearch/.test(v.url));$("#cT").textContent=j.title;
+ $("#cards").innerHTML=j.videos.map((v,i)=>{let t=v.title||"",s=fD(v.duration);
+  if(sp){const k=t.indexOf(" - ");if(k>0){s=t.slice(0,k)+(s?" · "+s:"");t=t.slice(k+3)}}
+  const th=sp||!v.thumbnail?`<div class="th">${i+1}</div>`:`<img loading="lazy" decoding="async" src="${esc(v.thumbnail)}" onerror="this.outerHTML='<div class=th>${i+1}</div>'">`;
+  return `<div class="cd sel ${i<12?"a":""}" style="--i:${i}" data-t="${esc((v.title||"").toLowerCase())}">${th}<div class="tx"><b>${esc(t)}</b><small>${esc(s)}</small></div><i class="pw" title="watch">▶</i><i class="ck">✓</i></div>`}).join("");
+ $$("#cards .cd").forEach((c,i)=>c.onclick=e=>{if(e.target.closest(".pw")){e.stopPropagation();const v=S.probe&&S.probe.videos[i];if(v)watch(v);return}c.classList.toggle("sel");selTxt();tone(c.classList.contains("sel")?740:420,.2)});
+ $("#tb").style.display=j.videos.length>3?"":"none";$("#flt").value="";
  const rs=(j.resolutions||[]).filter(r=>r<=4320).sort((a,b)=>a-b);S.res=rs.includes(720)?720:0;
  $("#chips").innerHTML=[0,...rs].map(r=>`<span class="ch ${r===S.res?"on":""}" data-r="${r}"><b>${r?r+"p":"Best"}</b><small>—</small></span>`).join("");
  if(!$("#vfmt")){$("#chips").insertAdjacentHTML("afterend",'<div class="chips" id="vfmt"></div><div class="chips" id="afmt"></div>')}
@@ -283,7 +414,11 @@ function showProbe(j){$("#cT").textContent=j.title;
  if(!$("#aqual"))$("#afmt").insertAdjacentHTML("afterend",'<div class="chips" id="aqual"></div>');
  S.abrMax=j.abr||0;buildAq(true);
  $("#chips").dataset.cap="VIDEO QUALITY";$("#vfmt").dataset.cap="VIDEO FORMAT";$("#afmt").dataset.cap="AUDIO FORMAT";$("#aqual").dataset.cap="AUDIO QUALITY";
- setMedia("video");go("choose")}
+ setMedia(sp?"audio":"video");selTxt();go("choose")}
+const vis=()=>$$("#cards .cd:not(.x)");
+$("#flt").oninput=e=>{const q=e.target.value.trim().toLowerCase();$$("#cards .cd").forEach(c=>c.classList.toggle("x",!!q&&!c.dataset.t.includes(q)));selTxt()};
+$("#selAll").onclick=()=>{vis().forEach(c=>c.classList.add("sel"));selTxt();tone(740,.2)};
+$("#selNone").onclick=()=>{vis().forEach(c=>c.classList.remove("sel"));selTxt();tone(420,.2)};
 /* audio quality choices: "best" = the highest bitrate this source really has (capped by what the chosen format can hold),
    the other chips are standard steps below it (not lower than 96k) */
 function buildAq(reset){const ab=S.abrMax||0,af=S.af||"mp3",cap=af==="mp3"?320:512,L=[96,112,128,160,192,224,256,320,384,448],best=ab?Math.min(Math.round(ab),cap):0;let o;
@@ -296,24 +431,17 @@ document.addEventListener("click",e=>{const q=e.target.closest("[data-aq]");if(q
 $("#chips").onclick=e=>{const c=e.target.closest("[data-r]");if(!c)return;S.res=+c.dataset.r;$$("#chips .ch").forEach(x=>x.classList.toggle("on",x===c));updateSizes();tone(600,.2)};
 function fail(msg,back){logOff();S.busy=false;try{localStorage.removeItem("ytdl_job")}catch(_){}$("#fErr").textContent=msg;toast(msg.slice(0,60));phase("error");go(back);setTimeout(()=>phase("idle"),50)}
 function phaseOf(j,cur){const s=j.stage||"";if(j.status==="done")return"done";if(j.status==="error")return"error";if(/Merg/i.test(s))return"merge";if(/Extract|Convert|Audio/i.test(s))return"convert";if(/ZIP/i.test(s))return"zip";if(j.status==="fetching")return"fetch";if(/^Downloading/i.test(s))return"download";return cur}
-async function poll(id,kind){const my=++tok;let fails=0;
- for(;;){await sleep(kind==="probe"?500:650);if(my!==tok)return;let j;
-  try{j=await api("/api/job/"+id);fails=0}catch(e){if(++fails>=6||/unknown job/.test(e.message)){if(my===tok)fail(/unknown job/.test(e.message)?"Job lost — server restarted?":"Lost connection to the server",kind==="probe"?"paste":"choose");return}continue}
+async function poll(id){const my=++tok;let fails=0;
+ for(;;){await sleep(500);if(my!==tok)return;let j;
+  try{j=await api("/api/job/"+id);fails=0}catch(e){if(++fails>=6||/unknown job/.test(e.message)){if(my===tok)fail(/unknown job/.test(e.message)?"Job lost — the engine restarted":"Lost connection to the engine","paste");return}continue}
   if(my!==tok)return;logs(j.log);logBg(j.log);S.speed=j.speed||0;
-  if(j.status==="cancelled"){S.busy=false;try{localStorage.removeItem("ytdl_job")}catch(_){}logOff();toast("Download cancelled");S.target=0;phase("idle");cancelReset();go("choose");return}
-  if(kind==="probe"){S.target=j.progress||0;$("#fS").textContent=j.stage||j.status;
-   if(j.status==="probe_done"){logOff();S.probe=j.probe;S.target=0;phase("idle");showProbe(j.probe);return}
-   if(j.status==="error"){fail(j.error||"Fetch failed","paste");return}}
-  else{phase(phaseOf(j,S.ph));const t=Math.max(1,j.total_items||1),d=j.completed_items||0,op=j.overall_pct;S.target=j.status==="done"?100:(op>=0?Math.min(99,op):Math.min(99,(d+(j.current_pct||0)/100)/t*100));
-   $("#pS").textContent=fmtS(j.speed)+"  ·  eta "+fmtE(j.eta)+"  ·  "+Math.min(d,t)+"/"+t+" files";$("#pF").textContent=(j.current_file||"")+(j.downloaded_bytes?"  ·  "+fb(j.downloaded_bytes)+(S.expect?" / ≈"+fb(S.expect):""):"");
-   if(j.status==="done"){S.target=100;S.busy=false;try{localStorage.removeItem("ytdl_job")}catch(_){}done(j.links||[]);return}
-   if(j.status==="error"){fail(j.error||"Download failed","choose");return}}}}
-function done(l){logOff();const app=!!window.Android,L=app&&l.length>5?l.slice(0,4):l;$("#links").innerHTML=l.length?L.map(x=>x.uri?`<a href="#" data-uri="${esc(x.uri)}">▶ ${esc(x.name)} <small>${x.size_mb} MB</small></a><button class="lnk" data-share="${esc(x.uri)}">share</button>`:`<a href="${x.url}" download>⬇ ${esc(x.name)} <small>${x.size_mb} MB${x.is_zip?" · zip":""}</small></a>`).join("")+(L.length<l.length?`<p class="hint">+${l.length-L.length} more · Downloads/5D-Downloader</p>`:app?'<p class="hint">saved in Downloads/5D-Downloader</p>':""):'<p class="hint">nothing came out — check the log</p>';
- setTimeout(()=>{go("done");phase("done");document.title="Ready";cacheMag()},900);refreshLib()}
+  S.target=j.progress||0;$("#fS").textContent=j.stage||j.status;
+  if(j.status==="probe_done"){logOff();S.probe=j.probe;S.target=0;phase("idle");showProbe(j.probe);return}
+  if(j.status==="error"){fail(j.error||"Fetch failed","paste");return}}}
 let fetching=false;
 async function doFetch(){if(fetching)return;const url=$("#url").value.trim();if(!url){$("#fErr").textContent="paste a link first";return}
  fetching=true;$("#fErr").textContent="";go("fetch");S.target=3;phase("fetch");$("#fS").textContent="connecting";
- try{const{job_id}=await api("/api/probe",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,cookies_file:S.cookie})});await poll(job_id,"probe")}
+ try{const{job_id}=await api("/api/probe",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,cookies_file:S.cookie})});await poll(job_id)}
  catch(e){fail(e.message,"paste")}finally{fetching=false}}
 const feed=t=>{if(!/https?:\/\//.test(t||""))return false;$("#url").value=t.trim();doFetch();return true};
 $("#goF").onclick=doFetch;$("#url").addEventListener("keydown",e=>{if(e.key==="Enter")doFetch()});$("#url").addEventListener("paste",()=>setTimeout(()=>feed($("#url").value),60));
@@ -321,68 +449,241 @@ document.addEventListener("paste",e=>{const t=(e.clipboardData||window.clipboard
 document.addEventListener("dragover",e=>e.preventDefault());
 document.addEventListener("drop",e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&/\.txt$/i.test(f.name))return upCookie(f);if(S.step==="paste")feed(e.dataTransfer.getData("text/uri-list")||e.dataTransfer.getData("text/plain"))});
 function reset(){tok++;logOff();S.probe=null;S.busy=false;S.target=0;S.disp=0;$("#url").value="";$("#fErr").textContent="";phase("idle");document.title="3·4·5D downloader";go("paste")}
-$("#back").onclick=reset;$("#again").onclick=reset;
+$("#back").onclick=reset;
 
-/* ---- pause / resume (paused downloads keep their partial files; another link can be started meanwhile) ---- */
-S.bg=S.bg||[];
-function bgRender(){let e=$("#bgList");if(!e){const f=$("#fErr");if(!f)return;f.insertAdjacentHTML("afterend",'<div id="bgList"></div>');e=$("#bgList")}
- e.innerHTML=S.bg.map(x=>`<div class="li" style="display:flex;gap:8px;align-items:center;margin:8px 0"><div class="n" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">⏸ ${esc(x.title)}</div><button class="lnk" data-bgr="${x.id}">▶ resume</button><button class="lnk" data-bgc="${x.id}">✕</button></div>`).join("")}
-$("#pause").onclick=async()=>{if(!S.job)return;const b=$("#pause");
- try{if(!S.paused){await api("/api/pause",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:S.job})});S.paused=true;b.textContent="▶ RESUME";$("#pT").textContent="Paused";$("#bgGo").style.display=""}
-  else{await api("/api/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:S.job})});S.paused=false;b.textContent="⏸ PAUSE";$("#pT").textContent="Downloading";$("#bgGo").style.display="none"}}
- catch(e){toast(e.message)}};
-$("#bgGo").onclick=()=>{if(!S.job||!S.paused)return;S.bg.push({id:S.job,title:(S.probe&&S.probe.title)||"download"});tok++;S.paused=false;S.job=null;$("#pause").textContent="⏸ PAUSE";$("#bgGo").style.display="none";try{localStorage.removeItem("ytdl_job")}catch(_){}reset();bgRender()};
-document.addEventListener("click",async e=>{const r=e.target.closest("[data-bgr]"),c=e.target.closest("[data-bgc]");
- if(r&&!S.busy){const id=r.dataset.bgr,it=S.bg.find(x=>x.id===id);S.bg=S.bg.filter(x=>x.id!==id);
-  try{await api("/api/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:id})})}catch(er){toast(er.message)}
-  S.busy=true;S.job=id;S.paused=false;S.disp=0;S.target=1;$("#pT").textContent="Downloading";$("#pause").textContent="⏸ PAUSE";$("#bgGo").style.display="none";phase("download");go("prog");bgRender();poll(id,"dl")}
- else if(r)toast("finish or pause the current download first");
- if(c){const id=c.dataset.bgc;S.bg=S.bg.filter(x=>x.id!==id);try{await api("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:id})})}catch(_){}bgRender()}});
-/* ---- watch / listen without saving ---- */
+/* ===== downloads dock: many jobs at once, pause / resume, live details (same dock as the PC version) ===== */
+const J=(p,b)=>api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+const tm=s=>{s=Math.max(0,s|0);const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return(h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0")};
+const dock=$("#dock"),dl2=$("#dl2"),JB=new Map();
+if(matchMedia("(max-width:700px)").matches)dock.classList.add("min");
+$("#dh").onclick=()=>dock.classList.toggle("min");
+function dockUpd(){const n=[...JB.values()].filter(u=>!u.fin).length;$("#dn").textContent=n?n+" active":JB.size?"finished":"";dock.classList.toggle("on",JB.size>0)}
+function spark(cv,h){const w=cv.clientWidth,hh=34;if(!w)return;const dpr=Math.min(devicePixelRatio||1,2);cv.width=Math.round(w*dpr);cv.height=Math.round(hh*dpr);
+ const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,hh);if(h.length<2)return;
+ const mx=Math.max(...h,1)*1.15,st=w/59,x0=w-(h.length-1)*st;
+ g.beginPath();h.forEach((v,i)=>{const x=x0+i*st,y=hh-2-(v/mx)*(hh-6);i?g.lineTo(x,y):g.moveTo(x,y)});
+ g.strokeStyle="#00e5ff";g.lineWidth=1.6;g.lineJoin="round";g.stroke();g.lineTo(w,hh);g.lineTo(x0,hh);g.closePath();
+ const gr=g.createLinearGradient(0,0,0,hh);gr.addColorStop(0,"rgba(124,92,255,.45)");gr.addColorStop(1,"rgba(124,92,255,0)");g.fillStyle=gr;g.fill()}
+function cells(cv,x){const w=cv.clientWidth,h=8;if(!w)return;const dpr=Math.min(devicePixelRatio||1,2);cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+ const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);const done=x.state==="done";
+ const f=done?1:Math.min(1,x.size?(x.bytes||0)/x.size:(x.frac||0));
+ g.fillStyle="rgba(255,255,255,.07)";g.fillRect(0,0,w,h);g.fillStyle=done?"#16c784":"#7c5cff";g.fillRect(0,0,w*f,h)}
+function detail(u,j){
+ const it=j.items||[];let sz=0,rc=0;it.forEach(x=>{if(x.size){sz+=x.size;rc+=x.bytes||0}});
+ u.q("[data-s=sp]").textContent=u.paused?"paused":fmtS(j.speed);
+ u.q("[data-s=et]").textContent=u.paused?"\u2014":fmtE(j.eta);
+ u.q("[data-s=rc]").textContent=sz?fb(rc)+" / "+fb(sz):(j.downloaded_bytes?fb(j.downloaded_bytes):"\u2014");
+ u.q("[data-s=cn]").textContent=j.workers?(j.live||0)+"/"+j.workers:"\u2014";
+ spark(u.q(".jsp"),u.hist);
+ const box=u.q(".jrw"),seen=new Set();
+ for(const x of it){seen.add(x.key);let r=u.rows.get(x.key);
+  if(!r){const el=document.createElement("div");el.className="jr";
+   el.innerHTML='<div class="jr1"><span class="jn"></span><b class="jp">0%</b></div><div class="jr2"></div><canvas class="jc"></canvas>';
+   box.appendChild(el);r={el,n:el.querySelector(".jn"),p:el.querySelector(".jp"),s:el.querySelector(".jr2"),c:el.querySelector(".jc")};u.rows.set(x.key,r)}
+  r.n.textContent=x.name;
+  const fr=x.size?(x.bytes||0)/x.size:(x.frac||0),st=x.state;
+  r.p.textContent=st==="done"?"100%":Math.floor(Math.min(99.9,fr*100))+"%";
+  r.s.textContent=st==="wait"?"Waiting\u2026":st==="process"?(x.note||"Merging / converting\u2026"):st==="done"?"Saved"+(x.size?" \u00b7 "+fb(x.size):""):st==="err"?"Failed"+(x.err?" \u00b7 "+x.err.slice(0,70):""):u.paused?"Paused":(x.size?fb(x.bytes||0)+" / "+fb(x.size)+" \u00b7 ":(x.bytes?fb(x.bytes)+" \u00b7 ":""))+fmtS(x.speed)+(x.engine?" \u00b7 "+x.engine:"");
+  cells(r.c,x)}
+ for(const [k,r] of [...u.rows])if(!seen.has(k)){r.el.remove();u.rows.delete(k)}}
+function addJob(id,title){
+ if(JB.has(id))return;
+ const d=document.createElement("div");d.className="jb";
+ d.innerHTML='<i class="glow"></i><div class="jt"><span class="ic"><i></i><i></i><i></i></span><b></b><em>0%</em></div><div class="jbar"><i></i></div><div class="jch"><span data-c="sp">starting</span><span data-c="et"></span><span data-c="n"></span></div><div class="js">starting\u2026</div><div class="ja"><button data-a="p">\u275a\u275a PAUSE</button><button data-a="d">\u25be DETAILS</button><button class="x" data-a="c">\u2715 CANCEL</button></div><div class="jd"><canvas class="jsp"></canvas><div class="jst"><div><small>speed</small><b data-s="sp">\u2014</b></div><div><small>time left</small><b data-s="et">\u2014</b></div><div><small>received</small><b data-s="rc">\u2014</b></div><div><small>parallel</small><b data-s="cn">\u2014</b></div></div><div class="jrw"></div></div>';
+ d.querySelector("b").textContent=title||"download";
+ dl2.prepend(d);
+ const u={id,el:d,fin:false,paused:false,arm:0,open:false,hist:[],rows:new Map(),last:null,pct:0,q:k=>d.querySelector(k)};
+ JB.set(id,u);dockUpd();dock.classList.remove("min");
+ const pb=u.q("[data-a=p]"),cb=u.q("[data-a=c]"),db=u.q("[data-a=d]");
+ pb.onclick=async()=>{pb.disabled=true;try{await J(u.paused?"/api/resume":"/api/pause",{job_id:id})}catch(e){toast(e.message)}pb.disabled=false};
+ db.onclick=()=>{u.open=!u.open;d.classList.toggle("open",u.open);db.textContent=u.open?"\u25b4 HIDE":"\u25be DETAILS";if(u.open&&u.last)detail(u,u.last)};
+ cb.onclick=async()=>{if(!u.arm){u.arm=1;cb.textContent="TAP AGAIN";setTimeout(()=>{u.arm=0;cb.textContent="\u2715 CANCEL"},2500);return}
+  try{await J("/api/cancel",{job_id:id})}catch(e){toast(e.message)}};
+ pollJob(u)}
+function endJob(u,cls,err,links){
+ u.fin=true;u.paused=false;u.el.classList.remove("pa");
+ {const c=u.q("[data-c=sp]");if(c)c.textContent=cls==="ok"?"\u2713 complete":"failed";const e2=u.q("[data-c=et]");if(e2)e2.textContent=""}u.el.classList.add(cls);
+ u.q(".jt em").textContent=cls==="ok"?"\u2713":"!";u.q(".jbar i").style.width="100%";
+ const a=u.q(".ja"),db=u.q("[data-a=d]");
+ if(cls==="ok"){const L=links.length>4?links.slice(0,3):links;u.q(".js").textContent=links.length?"Saved in Downloads/5D-Downloader":"Nothing came out \u2014 check the log";
+  a.innerHTML=L.map(x=>'<a href="#" data-uri="'+esc(x.uri)+'">\u25b6 '+esc(x.name)+" \u00b7 "+x.size_mb+' MB</a><button data-share="'+esc(x.uri)+'">share</button>').join("")+(L.length<links.length?"<span class=\"js\">+"+(links.length-L.length)+" more</span>":"");
+  phase("done");setTimeout(()=>phase("idle"),50);refreshLib()}
+ else{u.q(".js").textContent=err;a.innerHTML=""}
+ const x=document.createElement("button");x.className="x";x.textContent="\u2715";x.title="dismiss";
+ x.onclick=()=>{JB.delete(u.id);u.el.remove();dockUpd()};a.appendChild(x);
+ if(db&&u.last&&u.last.items&&u.last.items.length){const b=document.createElement("button");b.textContent=u.open?"\u25b4 HIDE":"\u25be DETAILS";
+  b.onclick=()=>{u.open=!u.open;u.el.classList.toggle("open",u.open);b.textContent=u.open?"\u25b4 HIDE":"\u25be DETAILS";if(u.open)detail(u,u.last)};a.insertBefore(b,x)}
+ dockUpd()}
+async function pollJob(u){
+ let fails=0;
+ for(;;){
+  await sleep(u.paused?1500:700);if(!JB.has(u.id))return;
+  let j;
+  try{j=await api("/api/job/"+u.id);fails=0}
+  catch(e){if(++fails>=6||/unknown job/.test(e.message)){endJob(u,"er",/unknown job/.test(e.message)?"Job lost \u2014 the app was restarted":"Lost connection to the engine");return}continue}
+  u.paused=!!j.paused;u.last=j;u.hist.push(u.paused?0:(j.speed||0));if(u.hist.length>60)u.hist.shift();
+  const t=Math.max(1,j.total_items||1),d=j.completed_items||0,op=j.overall_pct;
+  const pct=j.status==="done"?100:(op>=0?Math.min(99,op):Math.min(99,(d+(j.current_pct||0)/100)/t*100));
+  u.pct=Math.max(u.pct,pct);
+  u.q(".jt em").textContent=Math.floor(u.pct)+"%";u.q(".jbar i").style.width=u.pct+"%";
+  u.el.classList.toggle("pa",u.paused);
+  {const c=k=>u.q("[data-c="+k+"]");
+   c("sp").textContent=u.paused?"\u275a\u275a paused":"\u2193 "+fmtS(j.speed);
+   c("et").textContent=u.paused?"":"eta "+fmtE(j.eta);
+   c("n").textContent=Math.min(d,t)+" / "+t+" files"+(j.live>1?" \u00b7 "+j.live+" at once":"")}
+  const pb=u.q("[data-a=p]");
+  if(pb){pb.textContent=u.paused?"\u25b6 RESUME":"\u275a\u275a PAUSE";pb.style.display=(u.paused||/^Download/i.test(j.stage||""))?"":"none"}
+  u.q(".js").textContent=u.paused?"Paused \u00b7 "+(j.current_file||""):(j.stage||j.status)+" \u00b7 "+fmtS(j.speed)+" \u00b7 eta "+fmtE(j.eta)+(j.current_file?" \u00b7 "+j.current_file:"");
+  if(u.open)detail(u,j);
+  if(j.status==="done"){endJob(u,"ok",null,j.links||[]);return}
+  if(j.status==="error"){endJob(u,"er",j.error||"Download failed");return}
+  if(j.status==="cancelled"){toast("Download cancelled");JB.delete(u.id);u.el.remove();dockUpd();return}}}
+if(window.Android)api("/api/jobs").then(r=>(r.jobs||[]).forEach(j=>addJob(j.id,j.title))).catch(()=>{});
+
+/* ===== watch player: quality menu, audio tracks, captions, speed (video + separate audio kept in sync) ===== */
 if(!window.Android){const w=$("#watch");if(w)w.style.display="none"}
-let plTimer=null;
-function closePlayer(){clearInterval(plTimer);plTimer=null;const o=$("#plr");if(o){o.querySelectorAll("video,audio").forEach(x=>{try{x.pause();x.removeAttribute("src");x.load()}catch(_){}});o.remove()}}
-function syncAV(v,a){const sy=()=>{if(Math.abs(a.currentTime-v.currentTime)>.35)a.currentTime=v.currentTime};
- v.addEventListener("play",()=>{a.currentTime=v.currentTime;a.play().catch(()=>{})});
- v.addEventListener("playing",()=>{sy();a.play().catch(()=>{})});
- v.addEventListener("pause",()=>a.pause());
- v.addEventListener("waiting",()=>a.pause());
- v.addEventListener("seeking",()=>{a.currentTime=v.currentTime});
- v.addEventListener("ratechange",()=>{a.playbackRate=v.playbackRate});
- v.addEventListener("volumechange",()=>{a.volume=v.volume;a.muted=v.muted});
- plTimer=setInterval(()=>{if(!v.paused)sy()},1000)}
-function openPlayer(r){closePlayer();const e2=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
- const cands=[r,...(r.alts||[]).map(a=>({kind:r.kind,title:r.title,height:r.height,url:a.url,audio_url:a.audio_url||null,note:"fallback: "+a.label}))];let ci=0,okp=false,tm=null;
- const o=document.createElement("div");o.id="plr";o.style.cssText="position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);box-sizing:border-box";
- o.innerHTML=`<div style="color:#ddd;font:14px system-ui;padding:10px 14px;width:100%;box-sizing:border-box;display:flex;gap:10px;align-items:center"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e2(r.title)}${r.height?" · "+r.height+"p":""}</span><button id="plx" style="font:inherit;padding:6px 12px">✕ close</button></div><div id="plbox" style="width:100%;display:flex;flex-direction:column;align-items:center"></div><p id="pln" style="color:#999;font:12px system-ui;padding:8px 14px;text-align:center;margin:0"></p><pre id="plog" style="color:#789;font:10px ui-monospace,monospace;max-width:94vw;white-space:pre-wrap;max-height:22vh;overflow:auto;margin:0;padding:0 14px;text-align:left"></pre>`;
- document.body.appendChild(o);$("#plx").onclick=closePlayer;
- const fail=async why=>{$("#pln").textContent="Could not play this stream ("+why+"). Use Download instead.";try{const l=await api("/api/streamlog");$("#plog").textContent=(l||[]).join("\n")}catch(_){}};
- const mount=()=>{clearInterval(plTimer);clearTimeout(tm);okp=false;const c=cands[ci];let md="";
-  if(c.kind==="image")md=`<img src="${e2(c.url)}" style="max-width:100%;max-height:80vh">`;
-  else if(c.kind==="audio")md=`<audio id="plm" src="${e2(c.url)}" controls autoplay style="width:92%"></audio>`;
-  else md=`<video id="plm" src="${e2(c.url)}" controls autoplay playsinline preload="auto" style="width:100%;max-height:70vh;background:#000"></video>`+(c.audio_url?`<audio id="pla" src="${e2(c.audio_url)}" preload="auto"></audio>`:"");
-  $("#plbox").innerHTML=md;$("#pln").textContent=c.note||"";
-  const v=$("#plm"),a=$("#pla");if(v&&a)syncAV(v,a);
-  const bad=why=>{if(okp)return;clearTimeout(tm);if(ci<cands.length-1){ci++;toast("Trying another way to play…");mount()}else fail(why)};
-  if(v){v.onplaying=()=>{okp=true;clearTimeout(tm)};v.onerror=()=>bad("error "+(v.error?v.error.code:"?"));tm=setTimeout(()=>bad("no data after 15 s"),15000)}};
- mount()}
-$("#watch").onclick=async()=>{if(!S.probe)return;const p=S.probe,ix=selIdx();if(!ix.length){toast("pick one to watch");return}
- const it=p.videos[ix[0]],u=it&&it.url;if(!u){toast("nothing to play");return}
- const wq=(()=>{const v=it,vf=S.vf||"mp4";if(S.media==="audio"){const a=bestAud(v,"any");return{v:"",a:a?a.id:""}}const q=pickQ(v,S.res,vf);return{v:q?q.vid.id:"",a:q&&q.aud?q.aud.id:""}})();
- const b=$("#watch"),t0=b.textContent;b.disabled=true;b.textContent="preparing stream…";
- try{const{job_id}=await api("/api/stream",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u,resolution:S.res,media_type:S.media,cookies_file:S.cookie,video_id:wq.v,audio_id:wq.a})});
-  let j=null;for(let n=0;n<375;n++){await new Promise(r=>setTimeout(r,400));b.textContent="preparing stream… "+((n*.4)|0)+"s";j=await api("/api/job/"+job_id);if(j.status==="stream_done"||j.status==="error")break}
-  if(!j||j.status!=="stream_done")throw new Error((j&&j.error)||"could not prepare the stream");
-  openPlayer(j.result)}
- catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=t0}};
+const pl=$("#pl"),pbox=$("#pbox"),pv=$("#pv"),pa=$("#pa"),mq=$("#pmq");
+const P={W:null,q:0,ai:0,wantH:0,url:"",title:"",vol:1,mut:false,spd:1,tk:0,iv:0,hide:0,retried:false,cd:0,cc:-1,cues:[],alt:0,sep:false};
+const SPD=[1,1.25,1.5,2,.75],isOn=()=>pl.classList.contains("on");
+const abs=()=>pv.currentTime||0;
+const pdur=()=>{const d=pv.duration;return isFinite(d)&&d>0?d:((P.W&&P.W.duration)||0)};
+function caps(){const t={avc1:"avc1.640028",vp9:"vp09.00.10.08",av1:"av01.0.08M.08",hevc:"hvc1.1.6.L93.B0"};return Object.keys(t).filter(k=>pv.canPlayType('video/mp4; codecs="'+t[k]+'"')!==""||pv.canPlayType('video/webm; codecs="'+t[k]+'"')!=="")}
+function vol(){pv.volume=P.vol;pv.muted=P.mut;$("#pmu").textContent=(P.mut||!P.vol)?"\ud83d\udd07":"\ud83d\udd0a"}
+function spin(on){pbox.classList.toggle("load",on);$("#psp").classList.toggle("on",on)}
+function play(){const p=pv.play();if(p&&p.catch)p.catch(()=>{})}
+const toggle=()=>{pv.paused?play():pv.pause()};
+function wake(){pbox.classList.remove("idle");clearTimeout(P.hide);P.hide=setTimeout(()=>pbox.classList.add("idle"),2800)}
+/* the separate audio element follows the video */
+const asy=()=>{if(P.sep&&Math.abs(pa.currentTime-pv.currentTime)>.35)pa.currentTime=pv.currentTime};
+pv.addEventListener("play",()=>{if(P.sep){pa.currentTime=pv.currentTime;pa.play().catch(()=>{})}});
+pv.addEventListener("playing",()=>{if(P.sep){asy();pa.play().catch(()=>{})}});
+pv.addEventListener("pause",()=>{if(P.sep)pa.pause()});
+pv.addEventListener("waiting",()=>{if(P.sep)pa.pause()});
+pv.addEventListener("seeking",()=>{if(P.sep)pa.currentTime=pv.currentTime});
+pv.addEventListener("ratechange",()=>{pa.playbackRate=pv.playbackRate});
+pv.addEventListener("volumechange",()=>{pa.volume=pv.volume;pa.muted=pv.muted});
+function pickQ2(vs){const lim=P.wantH||1e9;let k=-1;vs.forEach((v,i)=>{if((v.h||0)<=lim&&!v.enc)k=i});if(k<0)vs.forEach((v,i)=>{if((v.h||0)<=lim)k=i});if(k<0)k=0;
+ if(!P.wantH){let j=-1;vs.forEach((v,i)=>{if(!v.enc&&(v.h||0)<=1080)j=i});if(j>=0&&vs[j].h>=480)k=j}return k}
+async function openPlayer(url,title,fresh,at){
+ const tk=++P.tk;pl.classList.add("on");P.url=url;if(title)P.title=title;$("#ptl").textContent=P.title;
+ pv.pause();pa.pause();pv.removeAttribute("src");pv.load();spin(true);mq.classList.remove("on");wake();
+ let W;
+ try{W=await J("/api/watch",{url,cookies_file:S.cookie,fresh:!!fresh,caps:caps().join(",")})}
+ catch(e){if(tk!==P.tk)return;closePlayer();toast(e.message.slice(0,100));return}
+ if(tk!==P.tk)return;
+ P.W=W;P.sep=!!(W.sep&&W.audios&&W.audios.length);P.ai=0;P.alt=0;P.q=pickQ2(W.videos);P.cc=-1;P.cues=[];clearCues();$("#pcc").classList.remove("on");
+ if(W.title){P.title=W.title;$("#ptl").textContent=W.title}
+ vol();load(at||0,true);clearInterval(P.iv);P.iv=setInterval(tick,250)}
+function load(at,go){
+ const W=P.W,q=W.videos[P.q],srcs=[q.url,...(q.alts||[]).map(a=>a.url)],src=srcs[Math.min(P.alt,srcs.length-1)];
+ P.sep=!!(W.sep&&W.audios&&W.audios[P.ai]);spin(true);
+ pv.src=src;if(q.audioOnly&&W.thumbnail)pv.poster=W.thumbnail;else pv.removeAttribute("poster");
+ if(P.sep){pa.src=W.audios[P.ai].url;pa.load()}else{pa.pause();pa.removeAttribute("src");pa.load()}
+ pv.defaultPlaybackRate=pv.playbackRate=P.spd;
+ if(at>0)pv.addEventListener("loadedmetadata",()=>{try{pv.currentTime=at}catch(_){}},{once:true});
+ if(go)pv.addEventListener("canplay",()=>play(),{once:true});
+ $("#pq").textContent=q.label;menu()}
+function seek(t){const d=pdur();pv.currentTime=Math.max(0,d?Math.min(d-.5,t):t)}
+const ttk=pv.addTextTrack("captions","Captions","und");ttk.mode="disabled";
+function clearCues(){while(ttk.cues&&ttk.cues.length)ttk.removeCue(ttk.cues[0])}
+function applyCues(){clearCues();for(const c of P.cues){try{ttk.addCue(new VTTCue(Math.max(0,c.s+P.cd),Math.max(.05,c.e+P.cd),c.t))}catch(_){}}}
+function parseCues(t){
+ const tp=s=>{const m=s.trim().match(/(?:(\d+):)?(\d+):(\d+)[.,](\d+)/);return m?(+(m[1]||0))*3600+(+m[2])*60+(+m[3])+(+("0."+m[4])):0};
+ const raw=[];
+ for(const b of t.replace(/\r/g,"").split(/\n\n+/)){
+  const ls=b.split("\n"),i=ls.findIndex(l=>l.includes("-->"));if(i<0)continue;
+  const ab=ls[i].split("-->"),s=tp(ab[0]),e=tp(ab[1].trim().split(" ")[0]);
+  const txt=ls.slice(i+1).map(x=>x.replace(/<[^>]+>/g,"").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&").trim()).filter(Boolean).join("\n");
+  if(txt&&e-s>=.06)raw.push({s,e,t:txt})}
+ raw.sort((a,b)=>a.s-b.s);
+ for(let k=0;k<raw.length-1;k++)if(raw[k+1].s>raw[k].s&&raw[k+1].s<raw[k].e)raw[k].e=raw[k+1].s;
+ return raw}
+async function setCC(i){
+ P.cc=i;clearCues();P.cues=[];
+ if(i<0){ttk.mode="disabled";$("#pcc").classList.remove("on");menu();return}
+ try{const r=await fetch("/api/sub?t="+P.W.subs[i].token);if(!r.ok)throw 0;P.cues=parseCues(await r.text());if(!P.cues.length)throw 0}
+ catch(_){toast("Captions not available");P.cc=-1;ttk.mode="disabled";menu();return}
+ applyCues();ttk.mode="showing";$("#pcc").classList.add("on");menu()}
+$("#pcc").onclick=e=>{e.stopPropagation();if(P.cc!==-1)setCC(-1);else if(P.W&&P.W.subs&&P.W.subs.length)setCC(0);else $("#psf").click()};
+$("#psf").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+ const c=parseCues(await f.text());if(!c.length){toast("Couldn't read that subtitle file");return}
+ P.cues=c;P.cc=999;applyCues();ttk.mode="showing";$("#pcc").classList.add("on");toast("Subtitles loaded");menu()};
+function menu(){
+ const W=P.W;if(!W)return;
+ let h="<h6>VIDEO</h6>"+W.videos.map((v,i)=>[v,i]).reverse().map(([v,i])=>'<button data-k="v" data-i="'+i+'" class="'+(i===P.q?"on":"")+'"><span>'+esc(v.label)+(v.codec?'<i class="mt">'+esc(v.codec)+"</i>":"")+"</span><span>"+(v.size?fb(v.size):"")+"</span></button>").join("");
+ if(P.sep&&W.audios.length>1)h+="<h6>AUDIO LANGUAGE / TRACK</h6>"+W.audios.map((a,i)=>'<button data-k="a" data-i="'+i+'" class="'+(i===P.ai?"on":"")+'"><span>'+esc(a.label)+(i===0?'<i class="mt">default</i>':"")+"</span></button>").join("");
+ h+="<h6>CAPTIONS</h6>"+'<button data-k="c" data-i="-1" class="'+(P.cc===-1?"on":"")+'"><span>Off</span></button>'+(W.subs||[]).map((s,i)=>'<button data-k="c" data-i="'+i+'" class="'+(i===P.cc?"on":"")+'"><span>'+esc(s.label)+"</span></button>").join("")+'<button data-k="f" class="'+(P.cc===999?"on":"")+'"><span>Load subtitle file\u2026</span></button>';
+ mq.innerHTML=h}
+mq.onclick=e=>{
+ const b=e.target.closest("button");if(!b||!P.W)return;
+ const k=b.dataset.k,i=b.dataset.i;
+ if(k==="c"){mq.classList.remove("on");setCC(+i);return}
+ if(k==="f"){mq.classList.remove("on");$("#psf").click();return}
+ if(k==="v"){P.q=+i;P.wantH=P.W.videos[+i].h||0;P.alt=0}else if(k==="a")P.ai=+i;
+ mq.classList.remove("on");load(abs(),!pv.paused)};
+pv.addEventListener("play",()=>{pbox.classList.remove("paused");$("#ppl").textContent="\u275a\u275a"});
+pv.addEventListener("pause",()=>{pbox.classList.add("paused");$("#ppl").textContent="\u25b6"});
+pv.addEventListener("waiting",()=>spin(true));
+pv.addEventListener("playing",()=>spin(false));
+pv.addEventListener("canplay",()=>spin(false));
+pv.addEventListener("error",()=>{
+ if(!isOn()||!pv.getAttribute("src")||!P.W)return;
+ const q=P.W.videos[P.q],n=q&&q.alts?q.alts.length:0;
+ if(P.alt<n){P.alt++;toast("Trying another way to play\u2026");load(abs(),true);return}
+ if(!P.retried){P.retried=true;toast("Stream hiccup \u2014 refreshing\u2026");openPlayer(P.url,P.title,true,abs())}
+ else{toast("Playback failed \u2014 use Download instead");spin(false)}});
+function tick(){
+ if(!isOn())return;
+ const d=pdur(),t=abs();
+ $("#pfill").style.width=d?Math.min(100,t/d*100)+"%":"0";
+ let b=0;for(let i=0;i<pv.buffered.length;i++)if(pv.buffered.start(i)<=t+.5)b=pv.buffered.end(i);
+ $("#pbuf").style.width=d?Math.min(100,b/d*100)+"%":"0";
+ $("#ptm").textContent=tm(t)+(d?" / "+tm(d):"");
+ if(P.sep&&!pv.paused)asy()}
+function closePlayer(){
+ P.tk++;clearInterval(P.iv);clearTimeout(P.hide);pl.classList.remove("on");
+ pv.pause();pa.pause();pv.removeAttribute("src");pv.load();pa.removeAttribute("src");pa.load();P.W=null;P.sep=false;mq.classList.remove("on")}
+const sk=$("#pseek");let sd=false,sf=0;
+const sfrac=e=>{const r=sk.getBoundingClientRect();return Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))};
+sk.addEventListener("pointerdown",e=>{sd=true;sk.setPointerCapture(e.pointerId);sf=sfrac(e);$("#pfill").style.width=sf*100+"%"});
+sk.addEventListener("pointermove",e=>{if(sd){sf=sfrac(e);$("#pfill").style.width=sf*100+"%"}});
+sk.addEventListener("pointerup",()=>{if(sd&&pdur())seek(sf*pdur());sd=false});
+sk.addEventListener("pointercancel",()=>{sd=false});
+$("#ppl").onclick=toggle;$("#pbig").onclick=toggle;pv.onclick=toggle;$("#pcl").onclick=closePlayer;
+pl.onclick=e=>{if(e.target===pl)closePlayer()};
+$("#pmu").onclick=()=>{P.mut=!P.mut;vol()};
+$("#pvol").oninput=e=>{P.vol=+e.target.value;P.mut=false;vol()};
+$("#psd").onclick=()=>{P.spd=SPD[(SPD.indexOf(P.spd)+1)%SPD.length];pv.defaultPlaybackRate=pv.playbackRate=P.spd;$("#psd").textContent=P.spd+"\u00d7"};
+$("#pq").onclick=e=>{e.stopPropagation();mq.classList.toggle("on")};
+document.addEventListener("click",e=>{if(!e.target.closest("#pmq,#pq"))mq.classList.remove("on")});
+pbox.addEventListener("pointermove",wake);pbox.addEventListener("pointerdown",wake);
+document.addEventListener("keydown",e=>{
+ if(!isOn()||e.ctrlKey||e.metaKey||e.altKey)return;
+ const k=e.key;let h=true;
+ if(k===" "||k==="k")toggle();
+ else if(k==="ArrowRight"||k==="l")seek(abs()+(k==="l"?10:5));
+ else if(k==="ArrowLeft"||k==="j")seek(abs()-(k==="j"?10:5));
+ else if(k==="m"){P.mut=!P.mut;vol()}
+ else if(k==="["||k==="]"){P.cd+=k==="]"?.25:-.25;if(P.cues.length)applyCues();toast("Caption delay "+(P.cd>0?"+":"")+P.cd.toFixed(2)+"s")}
+ else if(k==="Escape")closePlayer();
+ else h=false;
+ if(h){e.preventDefault();e.stopPropagation();wake()}},true);
+function watch(v,ft){const u=(v&&v.url)||(S.probe&&S.probe.urls[0]);if(!u){toast("nothing to play");return}P.retried=false;P.wantH=0;openPlayer(u,(v&&v.title)||ft||"",false,0)}
+$("#watch").onclick=()=>{const p=S.probe;if(!p)return;const ix=selIdx();watch(p.videos[ix[0]!=null?ix[0]:0]||p.videos[0],p.title)};
 
-$("#goD").onclick=async()=>{if(!S.probe||S.busy)return;const p=S.probe,ix=selIdx();if(!ix.length){toast("pick at least one");return}
- let urls,pi="",fids=[];if(p.mode==="playlist"){urls=[p.urls[0]];pi=rng(ix)}else{const pr=ix.map(i=>[p.videos[i].url,fidOf(p.videos[i])]).filter(x=>x[0]);urls=pr.map(x=>x[0]);fids=pr.map(x=>x[1])}
- const exp=total(S.res,S.media).sum;S.expect=exp;
- S.busy=true;S.disp=0;S.target=1;S.paused=false;$("#pause").textContent="⏸ PAUSE";$("#bgGo").style.display="none";cancelReset();$("#pT").textContent="Downloading";phase("download");go("prog");
- try{const{job_id}=await api("/api/download",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:p.mode,media_type:S.media,resolution:S.res,video_format:S.vf||"mp4",audio_format:S.af||"mp3",audio_quality:S.aq||"0",formats:fids,expected_bytes:exp,urls,playlist_items:pi,total_items:ix.length,title:p.title,cookies_file:S.cookie})});
-  S.job=job_id;try{localStorage.setItem("ytdl_job",job_id)}catch(_){}poll(job_id,"dl")}
- catch(e){fail(e.message,"choose")}};
+/* ===== add a download: it goes to the dock, you stay free to paste the next link ===== */
+function sizeOf(v){if(S.media==="audio")return audSize(v).z||0;const q=pickQ(v,S.res,S.vf||"mp4");return(q&&q.size)||vSizeOld(v,S.res)||0}
+$("#goD").onclick=async()=>{
+ const p=S.probe,ix=selIdx();if(!p)return;
+ if(!ix.length){toast("pick at least one");return}
+ let urls,pi="",fids=[],titles=[],sizes=[];
+ if(p.mode==="playlist"){urls=[p.urls[0]];pi=rng(ix);ix.forEach(i=>{const v=p.videos[i];titles.push(v.title||"");sizes.push(sizeOf(v))})}
+ else{const pr=ix.map(i=>p.videos[i]).filter(v=>v.url);urls=pr.map(v=>v.url);fids=pr.map(v=>fidOf(v));titles=pr.map(v=>v.title||"");sizes=pr.map(v=>sizeOf(v))}
+ const exp=total(S.res,S.media).sum;
+ try{const{job_id}=await J("/api/download",{mode:p.mode,media_type:S.media,resolution:S.res,video_format:S.vf||"mp4",audio_format:S.af||"mp3",audio_quality:S.aq||"0",formats:fids,titles,sizes,expected_bytes:exp,urls,playlist_items:pi,total_items:ix.length,title:p.title+(ix.length>1?" ("+ix.length+")":""),cookies_file:S.cookie});
+  addJob(job_id,p.title+(ix.length>1?" ("+ix.length+")":""));toast("Added to downloads \u2014 paste the next link");reset()}
+ catch(err){toast(err.message)}};
+
 async function upCookie(f){if(!f)return;const fd=new FormData();fd.append("file",f);try{const j=await api("/api/cookies",{method:"POST",body:fd});S.cookie=j.cookies_file;toast("cookies loaded");chord([600,900]);sheet(null)}catch(e){toast(e.message)}}
 $("#cf").onchange=e=>upCookie(e.target.files[0]);
 async function refreshLib(){try{const f=(await api("/api/files")).files||[];$("#lib").innerHTML=f.length?f.map(x=>`<div class="li"><div class="n">${esc(x.name)}<br><small style="color:var(--mu)">${x.size_mb} MB</small></div>${x.uri?`<a href="#" data-uri="${esc(x.uri)}">OPEN</a><a href="#" data-share="${esc(x.uri)}">SHARE</a>`:`<a href="${x.url}" download>SAVE</a>`}<button data-p="${esc(x.path)}">RM</button></div>`).join(""):'<p class="hint">empty</p>';
@@ -432,17 +733,11 @@ function logBg(l){if(!l||!l.length)return;clearTimeout(bgOff);bg.classList.add("
  for(const x of fresh){const d=document.createElement("div");d.className=x.level||"";d.textContent=String(x.message).replace(/\s+/g," ").slice(0,150);bg.appendChild(d)}
  while(bg.children.length>9)bg.firstChild.remove();bgLast=sig(l[l.length-1])}
 function logOff(){clearTimeout(bgOff);bg.classList.remove("on");bgOff=setTimeout(()=>{bg.innerHTML="";bgLast=""},2400)}
-/* ===== cancel (double-tap to confirm) ===== */
-let cArm=0,cT=0;const cb=$("#cancel");
-function cancelReset(){cArm=0;clearTimeout(cT);cb.disabled=false;cb.textContent="✕ CANCEL";cb.classList.remove("arm")}
-cb.onclick=async()=>{if(!cArm){cArm=1;cb.textContent="TAP AGAIN TO CANCEL";cb.classList.add("arm");cT=setTimeout(cancelReset,2600);return}
- clearTimeout(cT);cb.disabled=true;cb.textContent="CANCELLING…";try{await api("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:S.job})})}catch(e){toast(e.message);cancelReset()}};
 $("#cancelF").onclick=()=>reset();
 /* resume a running download after a page refresh */
-(async()=>{try{const id=localStorage.getItem("ytdl_job");if(!id)return;const j=await api("/api/job/"+id);if(j.kind==="download"&&(j.status==="running"||j.status==="queued")){S.busy=true;S.target=1;S.job=id;$("#pT").textContent="Resuming…";go("prog");poll(id,"dl")}else localStorage.removeItem("ytdl_job")}catch(_){try{localStorage.removeItem("ytdl_job")}catch(__){}}})();
 window.__sheet=sheet;window.__toast=toast;
-window.__back=()=>{if($(".sheet.on")){sheet(null);return true}if(S.step==="choose"||S.step==="done"){reset();return true}return false};
-window.__shared=u=>{if(S.busy){toast("A download is running — share again when it finishes");return}tok++;logOff();S.probe=null;S.target=0;S.disp=0;fetching=false;phase("idle");$("#fErr").textContent="";go("paste");$("#url").value=u;doFetch()};
+window.__back=()=>{if(isOn()){closePlayer();return true}if($(".sheet.on")){sheet(null);return true}if(S.step==="choose"||S.step==="done"){reset();return true}return false};
+window.__shared=u=>{tok++;logOff();S.probe=null;S.target=0;S.disp=0;fetching=false;phase("idle");$("#fErr").textContent="";go("paste");$("#url").value=u;doFetch()};
 if(window.Android){try{window.Android.uiReady();const u=window.Android.takeShared();if(u)setTimeout(()=>window.__shared(u),500)}catch(_){}}
 $("#url").focus({preventScroll:true});
 })();

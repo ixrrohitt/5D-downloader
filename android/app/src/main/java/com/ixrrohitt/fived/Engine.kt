@@ -44,9 +44,14 @@ class Job(val id: String, val kind: String) {
     @Volatile var bytes = 0L
     @Volatile var overallPct = -1.0
     @Volatile var lastYt = 0L
-    @Volatile var direct = false
-    @Volatile var savedBytes = 0L                 // bytes already moved to Downloads (their work files are deleted) - keeps the live % from dipping
-    @Volatile var onItem: (() -> Unit)? = null    // called when yt-dlp starts the next playlist item
+    @Volatile var onItem: (() -> Unit)? = null    // called when yt-dlp starts the next playlist item (single-process playlist fallback only)
+    val created = System.currentTimeMillis()
+    @Volatile var title = ""                      // shown in the downloads dock
+    @Volatile var workers = 1                     // parallel download workers
+    @Volatile var live = 0                        // files being downloaded right now
+    @Volatile var pauseGen = 0                    // bumped on every pause(): lets a worker tell "I was paused" from "I failed"
+    @Volatile var items = JSONArray()             // per-file rows for the dock's details
+    val procIds: MutableSet<String> = ConcurrentHashMap.newKeySet()   // yt-dlp process ids that belong to this job
     @Volatile var message = ""
     @Volatile var result: JSONObject? = null
     @Volatile var mode = ""
@@ -71,6 +76,7 @@ class Job(val id: String, val kind: String) {
             .put("progress", progress).put("current_pct", currentPct).put("speed", speed).put("eta", eta)
             .put("downloaded_bytes", bytes).put("overall_pct", overallPct).put("current_file", currentFile).put("completed_items", completed).put("total_items", total)
             .put("mode", mode).put("urls", urls).put("raw", raw).put("links", links)
+            .put("paused", paused).put("title", title).put("workers", workers).put("live", live).put("items", items)
             .put("log", log).put("message", message)
         error?.let { o.put("error", it) }
         result?.let { o.put("result", it) }
@@ -154,17 +160,40 @@ object Engine {
         val msg = line.removePrefix("ERROR: ").trim()
         if (TERABOX.containsMatchIn(msg)) return "Terabox links are not supported yet: yt-dlp has no Terabox extractor and the app has no Terabox resolver."
         if (BOT.containsMatchIn(msg)) return "YouTube wants sign-in. Tap ◍ and upload a fresh cookies.txt (exported while logged in), then tap ⟳ to update the engine and retry."
+        val low = msg.lowercase()
+        if (listOf("login required", "rate-limit reached", "need to log in", "log in to", "requested content is not available", "nsfw", "restricted video").any { it in low })
+            return "This site wants a logged-in session. Tap ◍, upload a cookies.txt exported while logged in, and retry."
+        if ("unsupported url" in low) return "This link isn't supported (or it's a profile/page, not a post). Paste a direct post/video link."
+        if ("no video could be found" in low || "there is no video" in low) return "No video in this post (image-only?). Photos are tried automatically; if it still fails, upload cookies.txt."
+        if ("http error 429" in low || "too many requests" in low) return "Rate-limited by the site. Wait a few minutes or use fresh cookies."
+        if ("http error 403" in low) return "The site blocked this request (HTTP 403). Refresh cookies.txt and retry."
+        if ("http error 404" in low) return "Video not found or private."
         return msg.take(300)
     }
 
     fun getJob(id: String): String = jobs[id]?.toJson() ?: ""
 
-    /** Pause = stop the yt-dlp process but keep its partial files; resume re-runs it and it continues from them. */
+    /** Stops every yt-dlp process of a job (a job can run several in parallel). */
+    private fun killAll(j: Job) {
+        for (p in j.procIds.toList() + j.id) try { YoutubeDL.getInstance().destroyProcessById(p) } catch (e: Throwable) {}
+    }
+
+    /** Pause = stop the yt-dlp processes but keep their partial files; resume re-runs them and they continue from them. */
     fun pause(id: String) {
         val j = jobs[id] ?: return
-        if (j.kind != "download" || j.status == "done" || j.status == "error") return
-        j.paused = true; j.status = "paused"; j.stage = "Paused"
-        try { YoutubeDL.getInstance().destroyProcessById(id) } catch (e: Throwable) {}
+        if (j.kind != "download" || j.paused || j.status == "done" || j.status == "error" || j.status == "cancelled") return
+        if (j.stage.startsWith("Saving") || j.stage == "Complete") return      // nothing left to pause
+        j.pauseGen++
+        j.paused = true; j.status = "paused"; j.stage = "Paused"; j.speed = 0.0
+        killAll(j)
+    }
+
+    /** Downloads that are still going (running, queued or paused), oldest first: lets the UI rebuild its dock after a reload. */
+    fun listJobs(): String {
+        val out = JSONArray()
+        for (j in jobs.values.filter { it.kind == "download" && (it.status == "queued" || it.status == "running" || it.status == "paused") }.sortedBy { it.created })
+            out.put(JSONObject().put("id", j.id).put("title", j.title.ifEmpty { j.id }))
+        return out.toString()
     }
 
     fun resume(id: String) {
@@ -181,7 +210,7 @@ object Engine {
     fun cancel(id: String) {
         val j = jobs[id] ?: return
         j.cancel = true
-        try { YoutubeDL.getInstance().destroyProcessById(id) } catch (e: Throwable) {}
+        killAll(j)
     }
 
     fun cookiePath(name: String): String? {
@@ -217,6 +246,31 @@ object Engine {
         }
     }
     private fun cacheGet(u: String): String? = synchronized(infoCache) { infoCache[u] }
+
+    private class PlEntry(val url: String, val title: String)
+    private val plCache = object : LinkedHashMap<String, Pair<Long, List<PlEntry>>>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, List<PlEntry>>>?) = size > 30
+    }
+
+    /** Playlist entries (flat) from a `-J --flat-playlist` dump. Empty entries are skipped exactly like the UI does, so item numbers line up. */
+    private fun plParse(raw: String): List<PlEntry> {
+        val out = ArrayList<PlEntry>()
+        try {
+            val arr = JSONObject(raw).optJSONArray("entries") ?: return out
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                var vu = str(e, "url").ifEmpty { str(e, "webpage_url") }
+                if (vu.isNotEmpty() && !vu.startsWith("http")) vu = "https://www.youtube.com/watch?v=$vu"
+                out.add(PlEntry(vu, str(e, "title")))
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+    private fun plStore(u: String, raw: String) {
+        val l = plParse(raw)
+        if (l.isNotEmpty()) synchronized(plCache) { plCache[u] = System.currentTimeMillis() to l }
+    }
+    private fun plGet(u: String): List<PlEntry>? = synchronized(plCache) { plCache[u]?.takeIf { System.currentTimeMillis() - it.first < 3 * 3600_000L }?.second }
 
     private fun dump(url: String, mode: String, cookie: String?): String {
         fun go(extra: List<String>): String {
@@ -256,7 +310,7 @@ object Engine {
             val c = Collected(); addMedia(c, items); j.addLog("Found ${items.size} file(s) by page scan.", "ok")
             finishMulti(j, c, null); return
         }
-        if (!playlist) cachePut(u, raw)
+        if (!playlist) cachePut(u, raw) else plStore(u, raw)
         j.raw.put(raw)
         j.addLog("Metadata received.", "ok")
         j.stage = "Ready"; j.progress = 100; j.status = "probe_done"
@@ -426,6 +480,202 @@ object Engine {
         finishStream(j, out)
     }
 
+    // ------------------------------------------------------------ watch player data (qualities, audio tracks, captions)
+    private val LANG = mapOf("en" to "English", "hi" to "Hindi", "es" to "Spanish", "fr" to "French", "de" to "German", "ja" to "Japanese", "ko" to "Korean",
+        "ru" to "Russian", "pt" to "Portuguese", "it" to "Italian", "ar" to "Arabic", "ta" to "Tamil", "te" to "Telugu", "bn" to "Bengali", "mr" to "Marathi",
+        "pa" to "Punjabi", "ur" to "Urdu", "zh" to "Chinese", "tr" to "Turkish", "id" to "Indonesian", "th" to "Thai", "vi" to "Vietnamese", "ml" to "Malayalam",
+        "kn" to "Kannada", "gu" to "Gujarati")
+    private fun langName(code: String): String { val c = code.trim().lowercase(); return LANG[c] ?: LANG[c.substringBefore('-')] ?: code.uppercase() }
+
+    private class SubSrc(val url: String, val headers: Map<String, String>)
+    private val subs = ConcurrentHashMap<String, SubSrc>()
+
+    /** Caption file for the player: the WebView asks /sub/<token>. VTT and SRT are passed through (the page parses both). */
+    fun openSub(tok: String): WebResourceResponse? {
+        val s = subs[tok] ?: return null
+        return try {
+            val c = URL(s.url).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 20000; c.instanceFollowRedirects = true
+            for ((k, v) in s.headers) if (!k.equals("accept-encoding", true) && !k.equals("range", true) && !k.equals("host", true)) c.setRequestProperty(k, v)
+            if (c.getRequestProperty("User-Agent") == null) c.setRequestProperty("User-Agent", UA)
+            val body = try { c.inputStream.use { readLimited(it, 3_000_000) } } finally { c.disconnect() }
+            WebResourceResponse("text/vtt", "utf-8", 200, "OK", mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store"), java.io.ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)))
+        } catch (e: Exception) {
+            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", mapOf("Access-Control-Allow-Origin" to "*"), java.io.ByteArrayInputStream(ByteArray(0)))
+        }
+    }
+
+    fun startWatch(json: String): String {
+        val d = JSONObject(json)
+        val j = newJob("watch")
+        val cookie = cookiePath(d.optString("cookies_file", ""))
+        val caps = d.optString("caps", "").split(',').filter { it.isNotEmpty() }.toSet()
+        thread {
+            try { runWatch(j, d.optString("url", "").trim(), cookie, caps, d.optBoolean("fresh", false)) }
+            catch (e: Throwable) { j.fail(clean(e)) }
+        }
+        return j.id
+    }
+
+    private fun famOf(vc: String, ext: String): String {
+        val v = vc.lowercase()
+        return when {
+            v.startsWith("avc") || v.startsWith("h264") -> "avc1"
+            v.startsWith("vp9") || v.startsWith("vp09") -> "vp9"
+            v.startsWith("av01") || v.startsWith("av1") -> "av1"
+            v.startsWith("hvc") || v.startsWith("hev") || v.startsWith("h265") -> "hevc"
+            v.isEmpty() && ext in setOf("mp4", "m4v", "mov") -> "avc1"
+            else -> "other"
+        }
+    }
+
+    private fun heightOf(o: JSONObject): Int {
+        val h = o.optInt("height", 0); if (h > 0) return h
+        for (k in listOf("resolution", "format_note", "format", "format_id")) {
+            val x = str(o, k)
+            Regex("(\\d{3,4})x(\\d{3,4})").find(x)?.let { return it.groupValues[2].toInt() }
+            Regex("(?<!\\d)(\\d{3,4})p").find(x)?.let { return it.groupValues[1].toInt() }
+        }
+        val w = o.optInt("width", 0)
+        return if (w > 0) w * 9 / 16 else 0
+    }
+
+    private fun runWatch(j: Job, url: String, cookie: String?, caps: Set<String>, fresh: Boolean) {
+        j.status = "fetching"; j.stage = "Preparing player"; j.progress = 15
+        if (url.isBlank()) { j.fail("Nothing to play."); return }
+        val out: JSONObject
+        if (url.startsWith("direct:")) {
+            val u = url.removePrefix("direct:"); val e = extOf(u)
+            val kind = if (e.isEmpty()) "video" else kindOfExt(e)
+            val v = JSONObject().put("h", 0).put("label", if (kind == "audio") "Audio" else "Original").put("size", 0).put("enc", false).put("codec", "")
+                .put("url", if (u.startsWith("http")) proxiedUrl(u, emptyMap(), if (kind == "audio") "audio/mpeg" else "video/mp4") else u).put("audioOnly", kind == "audio")
+            out = JSONObject().put("title", nameOf(u, "file")).put("duration", JSONObject.NULL).put("sep", false)
+                .put("audios", JSONArray()).put("videos", JSONArray().put(v)).put("subs", JSONArray())
+            if (kind == "image") { j.fail("This is an image, not a video."); return }
+        } else {
+            if (!awaitReady(j)) return
+            j.stage = "Finding the best streams"; j.progress = 40
+            var raw = if (fresh) null else cacheGet(url)?.takeIf { it.contains("\"formats\"") }
+            if (raw == null) raw = dump(url, "--no-playlist", cookie).also { cachePut(url, it) }
+            var info = JSONObject(raw)
+            if (info.has("entries")) info = info.getJSONArray("entries").optJSONObject(0) ?: throw Exception("No playable result.")
+            out = buildWatch(info, caps)
+        }
+        slogAdd("watch ready: ${out.getJSONArray("videos").length()} quality(ies), ${out.getJSONArray("audios").length()} audio, ${out.getJSONArray("subs").length()} captions")
+        j.result = out; j.stage = "Ready"; j.progress = 100; j.status = "watch_done"
+    }
+
+    private fun proxiedUrl(url: String, hs: Map<String, String>, mime: String): String {
+        val tok = UUID.randomUUID().toString().replace("-", "")
+        if (streams.size > 60) streams.clear()
+        streams[tok] = StreamSrc(url, hs, mime)
+        return "https://appassets.androidplatform.net/stream/$tok"
+    }
+
+    private fun buildWatch(info: JSONObject, caps: Set<String>): JSONObject {
+        val dur = info.optDouble("duration", 0.0).let { if (it.isNaN() || it <= 0) 0.0 else it }
+        val arr = info.optJSONArray("formats")
+        val protoOk = setOf("https", "http", "m3u8", "m3u8_native")
+        var fm = (0 until (arr?.length() ?: 0)).mapNotNull { arr!!.optJSONObject(it) }
+            .filter { str(it, "url").startsWith("http") && (str(it, "protocol").ifEmpty { "https" }) in protoOk }
+        if (fm.isEmpty() && str(info, "url").startsWith("http") && (str(info, "protocol").ifEmpty { "https" }) in protoOk) fm = listOf(info)
+        if (fm.isEmpty()) throw Exception("No directly playable stream found for this link. Use Download instead.")
+        val infoHd = HashMap<String, String>()
+        info.optJSONObject("http_headers")?.let { h -> val ks = h.keys(); while (ks.hasNext()) { val k = ks.next(); infoHd[k] = h.optString(k) } }
+        fun hdOf(o: JSONObject): Map<String, String> {
+            val hs = HashMap<String, String>(); val h = o.optJSONObject("http_headers")
+            if (h != null) { val ks = h.keys(); while (ks.hasNext()) { val k = ks.next(); hs[k] = h.optString(k) } } else hs.putAll(infoHd)
+            return hs
+        }
+        fun isHttp(o: JSONObject) = str(o, "protocol").ifEmpty { "https" }.let { it == "https" || it == "http" }
+        fun mimeOf(o: JSONObject, video: Boolean) = when (str(o, "ext")) {
+            "mp4" -> if (video) "video/mp4" else "audio/mp4"; "m4a" -> "audio/mp4"
+            "webm" -> if (video) "video/webm" else "audio/webm"; "mp3" -> "audio/mpeg"; "ogg", "opus" -> "audio/ogg"
+            else -> "application/octet-stream"
+        }
+        fun play(o: JSONObject, video: Boolean) = if (isHttp(o)) proxiedUrl(str(o, "url"), hdOf(o), mimeOf(o, video)) else str(o, "url")
+        fun novc(o: JSONObject) = str(o, "vcodec").let { it.isEmpty() || it == "none" }
+        fun noac(o: JSONObject) = str(o, "acodec").let { it.isEmpty() || it == "none" }
+        fun rate(o: JSONObject) = maxOf(o.optDouble("abr", 0.0).let { if (it.isNaN()) 0.0 else it }, o.optDouble("tbr", 0.0).let { if (it.isNaN()) 0.0 else it })
+        fun fsize(o: JSONObject): Long {
+            val s = maxOf(o.optLong("filesize", 0L), o.optLong("filesize_approx", 0L))
+            return if (s > 0) s else if (dur > 0 && o.optDouble("tbr", 0.0) > 0) (o.optDouble("tbr", 0.0) * 125 * dur).toLong() else 0L
+        }
+        fun lname(o: JSONObject): String = str(o, "language").let { if (it.isEmpty()) "" else langName(it) }
+
+        // ---- audio tracks: best stream per language (dubs), or the bitrate/codec variants of one language
+        val aud = fm.filter { novc(it) && !noac(it) }.sortedWith(compareByDescending<JSONObject> { it.optInt("language_preference", 0) }.thenByDescending { rate(it) })
+        val langs = LinkedHashMap<String, MutableList<JSONObject>>()
+        for (f in aud) langs.getOrPut(lname(f)) { ArrayList() }.add(f)
+        val picks: List<JSONObject> = if (langs.size > 1) langs.values.map { it[0] }.take(12) else {
+            val seen = HashSet<String>(); val l = ArrayList<JSONObject>()
+            for (f in aud) if (seen.add(str(f, "acodec") + "|" + Math.round(rate(f)) + "|" + if (rate(f) == 0.0) str(f, "url") else "")) l.add(f)
+            l.take(6)
+        }
+        val auds = JSONArray()
+        for (f in picks) {
+            val ac = str(f, "acodec").substringBefore('.').let { if (it.startsWith("mp4a")) "aac" else it }
+            val tail = if (rate(f) > 0) "$ac ${rate(f).toInt()}k" else ac
+            val nm = lname(f)
+            auds.put(JSONObject().put("url", play(f, false)).put("abr", rate(f).toInt()).put("label", if (nm.isNotEmpty()) "$nm · $tail" else tail))
+        }
+
+        // ---- video qualities
+        val allv = fm.filter { f -> !novc(f) || (str(f, "vcodec").isEmpty() && str(f, "acodec").isEmpty() && str(f, "ext") in setOf("mp4", "webm", "mkv", "mov", "m4v", "flv", "ts")) }
+        val sep = auds.length() > 0 && allv.any { str(it, "acodec") == "none" }
+        val pool = if (sep) allv.filter { str(it, "acodec") == "none" } else allv
+        class Best(val f: JSONObject, val fam: String, val ok: Boolean, val tbr: Double)
+        val best = java.util.TreeMap<Triple<Int, Int, Int>, Best>(compareBy<Triple<Int, Int, Int>>({ it.first }, { it.second }, { it.third }))
+        for (f in pool) {
+            val fam = famOf(str(f, "vcodec"), str(f, "ext")); val ok = fam in caps; val h = heightOf(f)
+            val key = Triple(h, if (f.optDouble("fps", 0.0) > 30) 1 else 0, if (h > 0) 0 else (f.optDouble("tbr", 0.0) / 150).toInt())
+            val cur = best[key]; val tb = f.optDouble("tbr", 0.0).let { if (it.isNaN()) 0.0 else it }
+            if (cur == null || (ok && !cur.ok) || (ok == cur.ok && tb > cur.tbr)) best[key] = Best(f, fam, ok, tb)
+        }
+        val anyOk = best.values.any { it.ok }
+        val vids = JSONArray()
+        for ((key, b) in best) {
+            if (anyOk && !b.ok && caps.isNotEmpty()) continue        // this phone cannot decode it and something playable exists
+            val f = b.f; val h = key.first
+            val lab = if (h > 0) "${h}p" + (if (key.second == 1) (f.optDouble("fps", 60.0).toInt()).toString() else "")
+                else str(f, "format_note").ifEmpty { str(f, "format_id").ifEmpty { if (f.optDouble("tbr", 0.0) > 0) "${f.optDouble("tbr", 0.0).toInt()}k" else "Auto" } }
+            val alts = JSONArray()
+            if (isHttp(f)) alts.put(JSONObject().put("label", "direct link").put("url", str(f, "url")))
+            vids.put(JSONObject().put("h", h).put("label", lab).put("size", fsize(f)).put("enc", !b.ok)
+                .put("codec", if (b.fam != "other") b.fam else str(f, "vcodec")).put("url", play(f, true)).put("alts", alts))
+        }
+        var sepOut = sep; var audsOut = auds
+        if (vids.length() == 0 && aud.isNotEmpty()) {
+            vids.put(JSONObject().put("h", 0).put("label", "Audio").put("size", 0).put("enc", false).put("codec", "").put("url", play(aud[0], false))
+                .put("alts", JSONArray()).put("audioOnly", true))
+            sepOut = false; audsOut = JSONArray()
+        }
+        if (vids.length() == 0) throw Exception("No playable stream found for this link.")
+
+        // ---- captions (VTT / SRT only; other formats need ffmpeg)
+        val sl = JSONArray()
+        fun pick(l: JSONArray?): JSONObject? {
+            for (x in listOf("vtt", "srt")) for (i in 0 until (l?.length() ?: 0)) { val e = l!!.optJSONObject(i) ?: continue; if (str(e, "ext") == x && str(e, "url").isNotEmpty()) return e }
+            return null
+        }
+        fun addSub(lang: String, l: JSONArray?, auto: Boolean) {
+            val e = pick(l) ?: return
+            if (sl.length() >= 40) return
+            val tok = UUID.randomUUID().toString().replace("-", "")
+            if (subs.size > 200) subs.clear()
+            subs[tok] = SubSrc(str(e, "url"), infoHd)
+            sl.put(JSONObject().put("token", tok).put("label", str(e, "name").ifEmpty { langName(lang) } + if (auto) " (auto)" else "").put("auto", auto))
+        }
+        info.optJSONObject("subtitles")?.let { s -> val ks = s.keys(); while (ks.hasNext()) { val k = ks.next(); if (k != "live_chat") addSub(k, s.optJSONArray(k), false) } }
+        info.optJSONObject("automatic_captions")?.let { ac ->
+            val keys = ArrayList<String>(); val it = ac.keys(); while (it.hasNext()) keys.add(it.next())
+            val want = keys.filter { it.endsWith("-orig") }.ifEmpty { listOf("en", "hi").filter { it in keys } }
+            for (k in want.take(3)) addSub(k.replace("-orig", ""), ac.optJSONArray(k), true)
+        }
+        return JSONObject().put("title", str(info, "title")).put("duration", if (dur > 0) dur else JSONObject.NULL).put("thumbnail", str(info, "thumbnail"))
+            .put("sep", sepOut).put("audios", audsOut).put("videos", vids).put("subs", sl)
+    }
+
     // ---------------------------------------------------------------- Spotify
     // Spotify audio is DRM-protected, so (like the PC version) we read the track list from the public embed
     // page and download each song from YouTube by searching "Artist - Title".
@@ -487,7 +737,47 @@ object Engine {
         }
         if (tracks.isEmpty()) throw Exception("No tracks found in this Spotify link.")
         spCapped = kind != "track" && tracks.size >= 100
+        if (kind == "playlist" && spCapped) {           // second full-list route: public Web API with the anonymous token the embed page hands out
+            val tok = JSONObject(m.groupValues[1]).optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
+                ?.optJSONObject("settings")?.optJSONObject("session")?.optString("accessToken", "") ?: ""
+            if (tok.isNotEmpty()) try {
+                val more = spotifyV1(sid, tok, cover)
+                if (more.size > tracks.size) { spCapped = false; return name to more }
+            } catch (e: Exception) { warn("Spotify web-API route failed (${(e.message ?: e.javaClass.simpleName).take(80)}).") }
+        }
         return name to tracks
+    }
+
+    /** Playlist through api.spotify.com/v1 (100 per page, follows `next`, waits on 429). */
+    private fun spotifyV1(sid: String, tok: String, cover: String): List<Track> {
+        var url: String? = "https://api.spotify.com/v1/playlists/$sid/tracks?limit=100"
+        val out = ArrayList<Track>(); var tries = 0
+        while (url != null && out.size < 5000) {
+            val c = URL(url).openConnection() as HttpURLConnection
+            val code: Int; val body: String; var wait = 2
+            try {
+                c.connectTimeout = 20000; c.readTimeout = 20000
+                c.setRequestProperty("Authorization", "Bearer $tok"); c.setRequestProperty("User-Agent", UA)
+                c.setRequestProperty("Origin", "https://open.spotify.com"); c.setRequestProperty("Referer", "https://open.spotify.com/")
+                code = c.responseCode
+                wait = (c.getHeaderField("Retry-After") ?: "2").toIntOrNull() ?: 2
+                body = ((if (code >= 400) c.errorStream else c.inputStream)?.use { readLimited(it, 4_000_000) }) ?: ""
+            } finally { c.disconnect() }
+            if (code == 429 && tries++ < 4) { Thread.sleep(minOf(wait, 8) * 1000L); continue }
+            if (code !in 200..299) { if (out.isNotEmpty()) break; throw Exception("HTTP $code") }
+            val js = JSONObject(body); val items = js.optJSONArray("items")
+            for (i in 0 until (items?.length() ?: 0)) {
+                val tr = items!!.optJSONObject(i)?.optJSONObject("track") ?: continue
+                val title = str(tr, "name").trim(); if (title.isEmpty()) continue
+                val arts = tr.optJSONArray("artists")
+                val artist = (0 until (arts?.length() ?: 0)).joinToString(", ") { str(arts!!.optJSONObject(it) ?: JSONObject(), "name") }
+                val imgs = tr.optJSONObject("album")?.optJSONArray("images")
+                val cv = if (imgs != null && imgs.length() > 0) str(imgs.getJSONObject(imgs.length() - 1), "url") else cover
+                out.add(Track("${artist.trim()} - $title".trim(' ', '-'), tr.optDouble("duration_ms", 0.0) / 1000, cv))
+            }
+            url = js.optString("next", "").takeIf { it.startsWith("http") }
+        }
+        return out
     }
 
     private fun runMultiProbe(j: Job, urls: List<String>, cookie: String?) {
@@ -786,7 +1076,7 @@ object Engine {
 
     /** Plain HTTP download (images, direct media files): up to 8 parallel connections when the server supports ranges,
      *  with pause/resume (connections stay idle while paused and reconnect from where they stopped). */
-    private fun directDownload(j: Job, url: String, work: File) {
+    private fun directDownload(j: Job, t: Task, url: String, work: File) {
         var code = 0; var ct = ""; var total = -1L
         val probe = openUrl(url); probe.setRequestProperty("Range", "bytes=0-0")
         try {
@@ -807,7 +1097,8 @@ object Engine {
         }
         var f = File(work, name); var n = 1
         while (f.exists()) f = File(work, name.substringBeforeLast('.') + " (${n++})." + name.substringAfterLast('.'))
-        j.currentFile = f.name; j.stage = "Downloading"; j.currentPct = 0.0
+        j.currentFile = f.name
+        if (total > 0) t.size = total
         val t0 = System.currentTimeMillis()
         if (code == 206 && total > 2_000_000) {
             val parts = 8
@@ -850,8 +1141,7 @@ object Engine {
                     while (!futures.all { it.isDone }) {
                         if (j.cancel) { pool.shutdownNow(); throw Cancelled() }
                         var sum = 0L; for (i in 0 until parts) sum += doneArr.get(i)
-                        j.currentPct = sum * 100.0 / total; j.lastYt = System.currentTimeMillis()
-                        j.speed = if (j.paused) 0.0 else sum * 1000.0 / (System.currentTimeMillis() - t0 + 1)
+                        t.bytes = sum
                         Thread.sleep(300)
                     }
                 } finally { pool.shutdown() }
@@ -870,31 +1160,82 @@ object Engine {
                             val r = ins.read(buf); if (r < 0) break
                             out.write(buf, 0, r); done += r
                             val now = System.currentTimeMillis()
-                            if (now - tick > 400) {
-                                tick = now
-                                if (total > 0) j.currentPct = done * 100.0 / total
-                                j.speed = done * 1000.0 / (now - t0 + 1)
-                            }
+                            if (now - tick > 400) { tick = now; t.bytes = done }
                         }
                     }
                 }
             } finally { c.disconnect() }
         }
-        j.currentPct = 100.0
+        t.bytes = maxOf(t.bytes, if (total > 0) total else t.bytes)
         j.addLog("Downloaded ${f.name}", "ok")
     }
 
     // --------------------------------------------------------------- download
+    /** One file to fetch. Every task has its own folder inside the job's work folder, so files, bytes and rows map 1:1. */
+    private class Task(val k: Int, val url: String, val title: String, var size: Long, val tmpl: String?, val fid: String,
+                       val isList: Boolean, val dir: File) {
+        @Volatile var state = "wait"        // wait | run | process | done | err
+        @Volatile var bytes = 0L
+        @Volatile var saved = 0L            // bytes already moved to Downloads (work files deleted): keeps the live % from dipping
+        @Volatile var speed = 0.0
+        @Volatile var linePct = 0.0         // 0..1 from yt-dlp's own progress line
+        @Volatile var direct = false
+        @Volatile var engine = "yt-dlp"
+        @Volatile var err: String? = null
+        @Volatile var lastB = 0L
+        @Volatile var note = ""
+    }
+
+    private const val MAX_WORKERS = 3       // parallel yt-dlp processes per job (phones: each one is already multi-connection)
+
+    private fun expandItems(spec: String, total: Int): List<Int> {
+        val out = ArrayList<Int>()
+        for (part in spec.split(',')) {
+            val x = part.trim(); if (x.isEmpty()) continue
+            val a = x.substringBefore('-').trim().toIntOrNull()
+            val bs = if (x.contains('-')) x.substringAfter('-').trim() else ""
+            val b = bs.toIntOrNull()
+            if (a != null && b != null) { if (b >= a && b - a < 100000) for (i in a..b) out.add(i) }
+            else if (a != null && bs.isEmpty()) out.add(a)
+        }
+        return if (out.isEmpty()) (1..total).toList() else out
+    }
+
+    private fun dirBytes(dir: File): Long = if (!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** yt-dlp rewrites its cookie file on exit: parallel processes each get a private copy. */
+    private fun copyCookie(src: String, tag: String): String? = try {
+        val dst = File(File(ctx.filesDir, "cookies").apply { mkdirs() }, "tmp_$tag.txt")
+        File(src).copyTo(dst, overwrite = true); dst.absolutePath
+    } catch (_: Exception) { null }
+
+    private fun jobPct(j: Job): Int {
+        val v = if (j.overallPct >= 0) j.overallPct else (j.completed + j.currentPct / 100.0) / j.total.coerceAtLeast(1) * 100
+        return v.toInt().coerceIn(0, 99)
+    }
+
+    /** One notification for all running downloads. */
+    private fun notifyProgress() {
+        val now = System.currentTimeMillis()
+        if (now - lastNotif < 1000) return
+        lastNotif = now
+        val act = jobs.values.filter { it.kind == "download" && it.status == "running" }
+        if (act.isEmpty()) return
+        val pct = act.map { jobPct(it) }.average().toInt()
+        KeepAliveService.update(ctx, if (act.size == 1) "Downloading… $pct%" else "${act.size} downloads · $pct%", pct)
+    }
+
     fun startDownload(json: String): String {
         val d = JSONObject(json)
         val j = newJob("download")
         j.mode = d.optString("mode", "single")
+        j.title = d.optString("title", "")
         KeepAliveService.start(ctx)
         thread {
             try { runDownload(j, d) }
             catch (e: Cancelled) { cancelled(j) }
             catch (e: YoutubeDL.CanceledException) { cancelled(j) }
-            catch (e: Throwable) { if (j.cancel) cancelled(j) else { j.fail(clean(e)); KeepAliveService.done(ctx, "Download failed") } }
+            catch (e: Throwable) { if (j.cancel) cancelled(j) else { j.fail(clean(e)); File(workRoot(), j.id).deleteRecursively(); KeepAliveService.done(ctx, "Download failed") } }
             finally { KeepAliveService.stopIfIdle(ctx) }
         }
         return j.id
@@ -914,29 +1255,21 @@ object Engine {
         return n * mul
     }
 
-    private fun onLine(j: Job, p: Float, eta: Long, raw: String) {
-        val t = raw.trim()
-        if (t.isEmpty()) return
-        val isProgress = t.startsWith("[download]") && t.contains("%")
-        if (isProgress) {
-            j.lastYt = System.currentTimeMillis()
-            j.currentPct = p.toDouble(); j.eta = eta; j.stage = "Downloading"
-            RX_SPEED.find(t)?.let { j.speed = speedOf(it) }
-            val now = System.currentTimeMillis()
-            if (now - lastNotif > 1000) {
-                lastNotif = now
-                val done = (j.completed + j.currentPct / 100.0) / j.total.coerceAtLeast(1)
-                KeepAliveService.update(ctx, "Downloading… ${(done * 100).toInt().coerceAtMost(99)}%", (done * 100).toInt().coerceAtMost(99))
-            }
+    private fun onLine(j: Job, t: Task, p: Float, raw: String) {
+        val s = raw.trim()
+        if (s.isEmpty()) return
+        if (s.startsWith("[download]") && s.contains("%")) {
+            t.linePct = (p / 100.0).coerceIn(0.0, 1.0); t.state = "run"
+            if (t.isList) j.currentPct = p.toDouble()          // single-process playlist fallback: the job has no per-file rows
             return
         }
         when {
-            t.startsWith("[Merger]") -> { j.stage = "Running Merger"; j.currentPct = 0.0 }
-            t.startsWith("[ExtractAudio]") -> { j.stage = "Running FFmpegExtractAudio"; j.currentPct = 0.0 }
-            t.startsWith("[download] Destination:") -> { j.currentFile = File(t.substringAfter("Destination:").trim()).name; j.stage = "Downloading" }
+            s.startsWith("[Merger]") || s.startsWith("[VideoRemuxer]") || s.startsWith("[VideoConvertor]") || s.startsWith("[Fixup") -> { t.state = "process"; t.note = "Merging…" }
+            s.startsWith("[ExtractAudio]") -> { t.state = "process"; t.note = "Converting audio…" }
+            s.startsWith("[download] Destination:") -> { j.currentFile = File(s.substringAfter("Destination:").trim()).name; t.state = "run" }
         }
-        RX_ITEM.find(t)?.let { j.completed = (it.groupValues[1].toInt() - 1).coerceAtLeast(0); try { j.onItem?.invoke() } catch (_: Exception) {} }
-        j.addLog(t.take(300), if (t.startsWith("ERROR")) "error" else if (t.startsWith("WARNING")) "warn" else "info")
+        if (t.isList) RX_ITEM.find(s)?.let { j.completed = (it.groupValues[1].toInt() - 1).coerceAtLeast(0); try { j.onItem?.invoke() } catch (_: Exception) {} }
+        j.addLog(s.take(300), if (s.startsWith("ERROR")) "error" else if (s.startsWith("WARNING")) "warn" else "info")
     }
 
     private fun runDownload(j: Job, d: JSONObject) {
@@ -950,24 +1283,98 @@ object Engine {
         val cookie = cookiePath(d.optString("cookies_file", ""))
         val work = File(workRoot(), j.id).apply { mkdirs() }
         val fl = d.optJSONArray("formats")
-        var curFid = ""
+        val titles = d.optJSONArray("titles")
+        val sizes = d.optJSONArray("sizes")
         val expected = d.optLong("expected_bytes", 0L)
+        val playlist = j.mode == "playlist"
+
+        // ---- what to download: one task per file (playlist items come from the list read while probing: no second fetch)
+        val tasks = ArrayList<Task>()
+        fun tdir(k: Int) = File(work, "t" + k.toString().padStart(3, '0')).apply { mkdirs() }
+        fun title(i: Int, fallback: String) = (titles?.optString(i, "") ?: "").ifEmpty { fallback }
+        fun size(i: Int) = sizes?.optLong(i, 0L) ?: 0L
+        if (playlist) {
+            val ents = plGet(urls[0]) ?: run {
+                j.addLog("Reading the playlist again…")
+                try { plParse(dump(urls[0], "--flat-playlist", cookie)).also { l -> if (l.isNotEmpty()) synchronized(plCache) { plCache[urls[0]] = System.currentTimeMillis() to l } } }
+                catch (e: Exception) { j.addLog("Playlist list unavailable (${clean(e).take(80)}); using the single-process path.", "warn"); emptyList() }
+            }
+            if (ents.isNotEmpty()) {
+                j.addLog("Playlist list reused (${ents.size} items): no second fetch.", "ok")
+                val idx = expandItems(d.optString("playlist_items", ""), ents.size)
+                val wd = ents.size.toString().length
+                val seen = HashSet<String>()
+                for ((pos, i) in idx.withIndex()) {
+                    if (i !in 1..ents.size) continue
+                    val e = ents[i - 1]
+                    if (e.url.isEmpty() || !seen.add(e.url)) continue
+                    val k = tasks.size
+                    tasks.add(Task(k, e.url, title(pos, e.title.ifEmpty { e.url.take(60) }), size(pos), "${i.toString().padStart(wd, '0')} - %(title).120B.%(ext)s", "", false, tdir(k)))
+                }
+            }
+            if (tasks.isEmpty()) tasks.add(Task(0, urls[0], j.title.ifEmpty { "playlist" }, expected, null, "", true, work))
+        } else {
+            for ((i, u) in urls.withIndex())
+                tasks.add(Task(i, u, title(i, u.removePrefix("direct:").substringAfterLast('/').ifEmpty { u }.take(70)), size(i), null, fl?.optString(i, "") ?: "", false, tdir(i)))
+        }
+        val listMode = tasks.size == 1 && tasks[0].isList
+        val nW = if (tasks.size > 1) minOf(MAX_WORKERS, tasks.size) else 1
+        j.workers = nW; j.total = if (listMode) j.total else tasks.size
+        if (nW > 1) j.addLog("Downloading with $nW parallel workers…")
+
+        val phase = java.util.concurrent.atomic.AtomicBoolean(true)            // false once the downloads are over (the monitor then stops touching stage/speed)
         // live progress from the bytes on disk: works even when yt-dlp/aria2c print no percentage lines
-        thread {
-            var lastB = 0L; var lastT = System.currentTimeMillis(); var best = 0.0
+        val monitor = thread(name = "mon-${j.id}") {
+            var lastT = System.currentTimeMillis(); var best = 0.0
             while (j.status != "done" && j.status != "error" && j.status != "cancelled") {
                 try { Thread.sleep(500) } catch (_: InterruptedException) { return@thread }
-                val now = System.currentTimeMillis()
-                val b = work.walkTopDown().filter { it.isFile }.sumOf { it.length() } + j.savedBytes
-                j.bytes = b
-                if (j.paused || j.direct) { j.overallPct = -1.0; lastB = b; lastT = now; continue }
-                if (j.stage.startsWith("Download")) {
-                    if (expected > 0) { best = maxOf(best, minOf(99.0, b * 100.0 / expected)); j.overallPct = best }
-                    if (now - j.lastYt > 2500 && b >= lastB) j.speed = (b - lastB) * 1000.0 / (now - lastT).coerceAtLeast(1)
+                val now = System.currentTimeMillis(); val dt = (now - lastT).coerceAtLeast(1); lastT = now
+                var total = 0L; var spd = 0.0; var doneN = 0; var runFrac = 0.0
+                var nRun = 0; var nWait = 0; var nProc = 0; var proc = ""
+                for (t in tasks) {
+                    val st = t.state
+                    val b = if (t.direct) t.bytes else if (st == "wait") 0L else dirBytes(t.dir) + t.saved
+                    if (!t.direct) t.bytes = b
+                    val inst = if (j.paused || st != "run") 0.0 else ((b - t.lastB) * 1000.0 / dt).coerceAtLeast(0.0)
+                    t.speed = if (t.speed <= 0.0) inst else t.speed * 0.6 + inst * 0.4
+                    if (inst == 0.0 && st != "run") t.speed = 0.0
+                    t.lastB = b
+                    total += b; spd += t.speed
+                    when (st) {
+                        "done", "err" -> { doneN += if (st == "done") 1 else 0; runFrac += 0.0 }
+                        "wait" -> nWait++
+                        "process" -> { nProc++; proc = t.note; runFrac += 1.0 }
+                        else -> { nRun++; runFrac += if (t.size > 0) minOf(1.0, b.toDouble() / t.size) else t.linePct }
+                    }
                 }
-                lastB = b; lastT = now
+                j.bytes = total
+                if (phase.get() && !j.paused && !listMode) {
+                    j.live = nRun
+                    j.stage = if (nRun > 0 || nWait > 0) "Downloading" else if (nProc > 0) (if (proc.startsWith("Conv")) "Running FFmpegExtractAudio" else "Running Merger") else j.stage
+                    j.speed = spd
+                    j.eta = if (spd > 1 && expected > total) ((expected - total) / spd).toLong() else 0L
+                    j.completed = doneN; j.currentPct = runFrac * 100.0
+                    if (expected > 0) { best = maxOf(best, minOf(99.0, total * 100.0 / expected)); j.overallPct = best }
+                } else if (phase.get() && !j.paused && listMode) {
+                    j.stage = "Downloading"; j.speed = spd
+                    j.eta = if (spd > 1 && expected > total) ((expected - total) / spd).toLong() else 0L
+                    if (expected > 0) { best = maxOf(best, minOf(99.0, total * 100.0 / expected)); j.overallPct = best }
+                }
+                // rows for the dock: what is happening now, not 200 lines for a big playlist
+                val rows = tasks.map { t ->
+                    val fr = when (t.state) { "done" -> 1.0; "run" -> if (t.size > 0) minOf(1.0, t.bytes.toDouble() / t.size) else t.linePct; "process" -> 1.0; else -> 0.0 }
+                    JSONObject().put("key", "t${t.k}").put("name", t.title).put("state", t.state).put("engine", t.engine)
+                        .put("size", t.size).put("bytes", t.bytes).put("speed", t.speed).put("live", if (t.state == "run") 1 else 0)
+                        .put("frac", fr).put("note", t.note).put("err", t.err ?: "")
+                }
+                val keep = rows.filter { it.optString("state") == "run" || it.optString("state") == "process" } +
+                    rows.filter { it.optString("state") == "wait" }.take(4) +
+                    rows.filter { it.optString("state") == "done" || it.optString("state") == "err" }.takeLast(6)
+                j.items = JSONArray(rows.filter { it in keep })
+                notifyProgress()
             }
         }
+
         val h = if (res > 0) "[height<=$res]" else ""
         val af = d.optString("audio_format", "mp3").lowercase().let { if (it == "ogg") "vorbis" else it }
             .takeIf { it in setOf("mp3", "m4a", "opus", "vorbis", "wav", "flac", "aac", "best") } ?: "mp3"
@@ -978,53 +1385,58 @@ object Engine {
             "mkv", "best" -> "bv*$h+ba/b$h/b"
             else -> "bv*[ext=mp4]$h+ba[ext=m4a]/bv*$h+ba/b$h/b"
         }
-        val playlist = j.mode == "playlist"
         j.addLog("Mode: ${j.mode} · $media · format: $fmt")
 
-        val cb: (Float, Long, String) -> Unit = { p, eta, line -> onLine(j, p, eta, line) }
-        var ariaOn = ariaReady
-        fun req(u: String, extra: List<String>, aria: Boolean = ariaOn): YoutubeDLRequest {
+        val ariaOn = java.util.concurrent.atomic.AtomicBoolean(ariaReady)
+        fun req(t: Task, extra: List<String>, aria: Boolean, ck: String?): YoutubeDLRequest {
+            val u = t.url
             val r = YoutubeDLRequest(u)
-            r.addOption("-f", if (curFid.isNotEmpty()) "$curFid/$fmt" else fmt)
-            val tpl = if (u.startsWith("ytsearch")) {   // name Spotify tracks "Artist - Title"
+            r.addOption("-f", if (t.fid.isNotEmpty()) "${t.fid}/$fmt" else fmt)
+            val tpl = t.tmpl ?: if (u.startsWith("ytsearch")) {   // name Spotify tracks "Artist - Title"
                 val nm = u.substringAfter(":").removeSuffix(" audio").replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]+"), "_")
                     .trim(' ', '.').take(150).ifEmpty { "track" }.replace("%", "%%")
                 "$nm.%(ext)s"
             } else "%(title).120B.%(ext)s"
-            r.addOption("-o", work.absolutePath + "/" + tpl)
+            r.addOption("-o", t.dir.absolutePath + "/" + tpl)
             if (media == "audio") { r.addOption("-x"); r.addOption("--audio-format", af); r.addOption("--audio-quality", if (aq == "0") "0" else minOf(aq.toInt(), if (af == "mp3") 320 else 512).toString() + "K") }
             else r.addOption("--merge-output-format", if (vf == "best") "mkv" else vf)
-            if (playlist) {
+            if (t.isList) {
                 val items = d.optString("playlist_items", "").trim()
                 if (items.isNotEmpty()) r.addOption("--playlist-items", items)
             } else r.addOption("--no-playlist")
             r.addOption("--newline"); r.addOption("--no-mtime")
             r.addOption("-N", "8")      // parallel fragments (HLS/DASH)
             if (aria) {                 // multi-connection downloads for normal files
+                val c = if (nW > 1) 8 else 16
                 r.addOption("--downloader", "libaria2c.so")
-                r.addOption("--downloader-args", "aria2c:-x 16 -s 16 -k 1M --file-allocation=none")
+                r.addOption("--downloader-args", "aria2c:-x $c -s $c -k 1M --file-allocation=none")
             }
-            if (cookie != null) r.addOption("--cookies", cookie)
+            if (ck != null) r.addOption("--cookies", ck)
             r.addCommands(commonArgs()); r.addCommands(jsArgs())
             if (extra.isNotEmpty()) r.addCommands(extra)
             return r
         }
 
-        fun runYt(u: String) {
+        fun runYt(t: Task, pid: String, ck: String?) {
+            val g0 = j.pauseGen
+            fun interrupted() = j.cancel || j.paused || j.pauseGen != g0
+            val cb: (Float, Long, String) -> Unit = { p, _, line -> onLine(j, t, p, line) }
+            j.procIds.add(pid)
             fun attempt(extra: List<String>) {
-                try { YoutubeDL.getInstance().execute(req(u, extra), j.id, cb) }
+                try { YoutubeDL.getInstance().execute(req(t, extra, ariaOn.get(), ck), pid, cb) }
                 catch (e: Exception) {
-                    if (j.cancel || j.paused) throw e
-                    if (ariaOn && !FALLBACK.containsMatchIn(e.message ?: "")) {
-                        ariaOn = false; j.addLog("Fast downloader failed; retrying with the standard one…", "warn")
-                        YoutubeDL.getInstance().execute(req(u, extra), j.id, cb)
+                    if (interrupted()) throw e
+                    if (ariaOn.get() && !FALLBACK.containsMatchIn(e.message ?: "")) {
+                        ariaOn.set(false); j.addLog("Fast downloader failed; retrying with the standard one…", "warn")
+                        t.engine = "standard"
+                        YoutubeDL.getInstance().execute(req(t, extra, false, ck), pid, cb)
                     } else throw e
                 }
             }
             try { attempt(emptyList()) }
             catch (e: YoutubeDL.CanceledException) { throw e }
             catch (e: Exception) {
-                if (j.cancel || j.paused) throw e
+                if (interrupted()) throw e
                 if (FALLBACK.containsMatchIn(e.message ?: "")) {
                     j.addLog("Retrying with an alternate YouTube client…", "warn")
                     attempt(fallbackArgs(cookie))
@@ -1039,15 +1451,16 @@ object Engine {
         fun saveFile(f: File, meter: CopyMeter?) {
             val size = f.length()
             val uri = publish(f) { n -> if (j.cancel) throw Cancelled(); meter?.add(n, f.name) }
-            if (f.delete()) synchronized(j) { j.savedBytes += size }
+            val owner = tasks.firstOrNull { f.path.startsWith(it.dir.path + File.separator) }
+            if (f.delete()) { if (owner != null) owner.saved += size }
             val mb = Math.round(size / 1048576.0 * 10) / 10.0
             addSaved(f.name, uri, mb)
             saved.add(SavedFile(f.name, uri, mb))
         }
         // strict = while yt-dlp is still running (only files that are surely finished); otherwise everything that is not a partial download
-        fun flush(strict: Boolean, meter: CopyMeter?) {
+        fun flush(strict: Boolean, meter: CopyMeter?, root: File = work) {
             val now = System.currentTimeMillis()
-            for (f in work.walkTopDown().filter { it.isFile }.sortedBy { it.name }) {
+            for (f in root.walkTopDown().filter { it.isFile }.sortedBy { it.name }) {
                 val n = f.name
                 if (n.endsWith(".part") || n.endsWith(".ytdl") || n.endsWith(".aria2")) continue
                 if (strict && (n.endsWith(".tmp") || n.contains(".temp.") || INTERMEDIATE.containsMatchIn(n) || now - f.lastModified() < 4000)) continue
@@ -1059,44 +1472,67 @@ object Engine {
                 }))
             }
         }
-        if (playlist) j.onItem = { flush(true, null) }   // item N is finished the moment item N+1 starts
+        if (listMode) j.onItem = { flush(true, null) }   // item N is finished the moment item N+1 starts
 
-        for ((i, u) in urls.withIndex()) {
-            if (j.cancel) throw Cancelled()
-            if (!playlist) j.completed = i
-            curFid = fl?.optString(i, "") ?: ""
-            if (u.startsWith("direct:")) {
-                j.direct = true
-                try { directDownload(j, u.removePrefix("direct:"), work) } finally { j.direct = false }
-                flush(false, null)
-                continue
-            }
-            while (true) {
-                try { runYt(u); break }
-                catch (e: Exception) {
+        // ---- workers: each takes the next file from the queue
+        val queue = java.util.concurrent.ConcurrentLinkedQueue(tasks)
+        val firstErr = AtomicReference<String?>(null)
+        val fatal = AtomicReference<Throwable?>(null)
+        fun runTask(t: Task, w: Int) {
+            val pid = "${j.id}-$w"
+            val ck = cookie?.let { copyCookie(it, pid) }
+            try {
+                while (true) {
                     if (j.cancel) throw Cancelled()
-                    if (j.paused) { waitResume(j); continue }
-                    throw e
+                    val g = j.pauseGen
+                    t.state = "run"
+                    try {
+                        if (t.url.startsWith("direct:")) { t.direct = true; t.engine = "direct ×8"; directDownload(j, t, t.url.removePrefix("direct:"), t.dir) }
+                        else { if (t.engine == "yt-dlp" && ariaOn.get()) t.engine = "aria2c ×" + (if (nW > 1) 8 else 16); runYt(t, pid, ck) }
+                        break
+                    } catch (e: Exception) {
+                        if (j.cancel) throw Cancelled()
+                        if (j.paused || j.pauseGen != g) { waitResume(j); continue }
+                        throw e
+                    }
                 }
-            }
-            if (!playlist && i < urls.size - 1) flush(false, null)   // this link is finished: save it while the next one downloads
+                t.state = "done"; t.linePct = 1.0; t.note = ""
+                flush(false, null, t.dir)       // this file is finished: save it while the others download
+            } catch (e: Cancelled) { throw e }
+            catch (e: Exception) {
+                t.state = "err"; t.err = clean(e); firstErr.compareAndSet(null, t.err)
+                j.addLog("Failed: ${t.title.take(60)} — ${t.err}", "error")
+            } finally { ck?.let { File(it).delete() } }
         }
+        val workers = (0 until nW).map { w ->
+            thread(name = "dl-${j.id}-$w") {
+                try { while (!j.cancel) { val t = queue.poll() ?: break; runTask(t, w) } }
+                catch (e: Cancelled) { }
+                catch (e: Throwable) { fatal.compareAndSet(null, e); queue.clear() }
+            }
+        }
+        try { workers.forEach { it.join() } }
+        finally { phase.set(false) }
+        fatal.get()?.let { throw it }
         j.onItem = null
         if (j.cancel) throw Cancelled()
 
-        j.stage = "Saving to Downloads"; j.currentPct = 100.0
+        j.stage = "Saving to Downloads"; j.currentPct = 100.0; j.speed = 0.0; j.live = 0
         val rest = { work.walkTopDown().filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".aria2") }.sortedBy { it.name }.toList() }
         val meter = CopyMeter(j, rest().filter { it.path !in queued }.sumOf { it.length() })
         flush(false, meter)
         for (fu in futures.toList()) { try { fu.get() } catch (_: Exception) {} }
         if (j.cancel) throw Cancelled()
         for (f in rest()) saveFile(f, meter)          // whatever a background save could not finish: foreground retry (errors surface as before)
-        if (saved.isEmpty()) { j.fail("No file was produced — open the log (≡) for details."); work.deleteRecursively(); return }
+        if (saved.isEmpty()) { j.fail(firstErr.get() ?: "No file was produced — open the log (≡) for details."); work.deleteRecursively(); return }
+        val failed = tasks.count { it.state == "err" }
+        if (failed > 0) j.addLog("${saved.size} saved, $failed failed (see the log above).", "warn")
         val links = JSONArray()
         for (sf in saved.sortedBy { it.name }) links.put(JSONObject().put("name", sf.name).put("size_mb", sf.mb).put("url", "#").put("uri", sf.uri).put("is_zip", false))
         work.deleteRecursively()
         j.links = links; j.completed = j.total; j.currentPct = 100.0
         j.stage = "Complete"; j.status = "done"; j.addLog("Saved to Downloads/5D-Downloader.", "ok")
+        monitor.interrupt()
         KeepAliveService.done(ctx, "Saved ${saved.size} file(s) to Downloads/5D-Downloader")
     }
 

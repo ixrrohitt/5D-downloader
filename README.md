@@ -17,7 +17,10 @@ YouTube (and many other sites) downloader with a 3D/4D/5D animated UI. Two ways 
 | **Live progress** | One overall percentage across video + audio + merge, with `downloaded / total`, speed and ETA. Never goes backwards. Preparing / merging / saving are shown as their own stages. |
 | **Fast start** | The video is read only once. Download and Watch reuse that data (cached 20 min), so they start in about a second instead of reading the video again. |
 | **Fast save** | The last step (work folder → `Downloads/5D-Downloader`) used to copy in tiny 64 KB writes, one file after another. Now files are moved in 8 MB pieces (kernel-assisted when the phone allows it), up to 3 files at once, and finished files are saved **while the rest of a playlist / link list is still downloading**. Failed background saves are retried at the end; a half-written file is never left behind. |
-| **Watch without downloading** | Android only. Streams the chosen quality in the built-in player. |
+| **Downloads dock** | Download no longer blocks the screen: it adds a job to the dock and you can paste the next link right away. Each job has its own progress, PAUSE / RESUME, CANCEL (tap twice), a DETAILS view (speed graph, per-file rows) and Open / Share buttons when it is saved. Jobs reappear after the page reloads. |
+| **Parallel workers** | Several links, or the selected items of a playlist, download side by side (up to 3 yt-dlp workers, each multi-connection). The playlist list read while probing is reused, so there is no second fetch. One failed item no longer stops the rest. |
+| **Big lists** | Compact list with thumbnails + duration, a search box, ALL / NONE, and a ▶ button on every row to watch that item. |
+| **Watch player** | Quality menu, audio language / track menu, captions (YouTube captions or your own .srt/.vtt), speed, seek. Video and audio are separate streams that are kept in sync. |
 | **Many links / playlists** | Paste several links (up to 20) or a playlist. Each video is read in parallel; for playlists the sizes start as estimates and are replaced by exact sizes in the background (first 30 selected videos). |
 | **Multi-connection downloads** | Android uses aria2c (16 connections). Pause / resume / cancel, keeps running in the background (notification). |
 | **Spotify** | Track / album / playlist links: the track list is read from Spotify and each song is found and downloaded as audio from YouTube (Spotify audio itself is DRM-protected). |
@@ -53,6 +56,8 @@ The released APK is signed and valid, so this is almost always one of these:
 | `www/index.html` (UI / script) | bump `"version"` in `version.json`, push | **⟳ → UPDATE NOW** |
 | yt-dlp stopped working | nothing to push | **⟳ → UPDATE YT-DLP ENGINE** |
 | anything in `android/` (Kotlin, manifest…) | bump `"apk_version"` in `version.json` (it is also used as the Android `versionCode`), push | Actions builds a new APK → **⟳ → NEW APP BUILD** |
+
+`version.json` also has `min_apk`: the UI update is only offered to phones whose app build is at least that number (this UI needs build 9: the dock and the player talk to new engine calls).
 
 If a pushed UI is broken, the app falls back to its bundled UI automatically after ~12 s
 (or use **⟳ → reset to bundled UI**).
