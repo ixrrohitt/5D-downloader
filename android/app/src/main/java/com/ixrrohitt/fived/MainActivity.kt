@@ -145,7 +145,10 @@ class MainActivity : Activity() {
         @JavascriptInterface fun startWatch(json: String): String = Engine.startWatch(json)
         @JavascriptInterface fun listJobs(): String = Engine.listJobs()
         /** Engine feature level: 2 = downloads dock (per-file rows, parallel workers), watch player with quality/audio/captions. */
-        @JavascriptInterface fun engineApi(): String = "2"
+        @JavascriptInterface fun engineApi(): String = "3"
+        /** The saved cookies.txt survives restarts; the page asks on start so it never says "not uploaded" by mistake. */
+        @JavascriptInterface fun hasCookies(): Boolean = Engine.hasCookies()
+        @JavascriptInterface fun clearCookies() { Engine.clearCookies() }
         @JavascriptInterface fun streamLog(): String = Engine.streamLog()
         @JavascriptInterface fun getJob(id: String): String = Engine.getJob(id)
         @JavascriptInterface fun cancel(id: String) = Engine.cancel(id)

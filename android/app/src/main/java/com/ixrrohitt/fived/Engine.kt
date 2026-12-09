@@ -112,6 +112,11 @@ object Engine {
                 FFmpeg.init(ctx)
                 try { Aria2c.init(ctx); ariaReady = true } catch (e: Throwable) {}
                 ready = true
+                // warm-up: loads Python + yt-dlp into the OS file cache so the first real fetch is not a cold start
+                try { YoutubeDL.getInstance().execute(YoutubeDLRequest(emptyList<String>()).addOption("--version")) } catch (_: Throwable) {}
+                // the nightly update must not collide with the first fetch: wait, and only run while nothing is downloading
+                try { Thread.sleep(30_000) } catch (_: InterruptedException) {}
+                while (jobs.values.any { it.kind == "download" && (it.status == "running" || it.status == "paused") }) try { Thread.sleep(15_000) } catch (_: InterruptedException) { break }
                 autoUpdate()
             } catch (e: Throwable) {
                 initError = e.message ?: e.toString()
@@ -133,7 +138,9 @@ object Engine {
      *  Only used once yt-dlp was updated at least once: the old bundled build doesn't know --remote-components. */
     /** Persistent cache: keeps the downloaded EJS solver scripts and solved player results between runs. */
     private fun commonArgs(): List<String> =
-        listOf("--cache-dir", File(ctx.filesDir, "ytcache").apply { mkdirs() }.absolutePath, "--socket-timeout", "20")
+        listOf("--cache-dir", File(ctx.filesDir, "ytcache").apply { mkdirs() }.absolutePath, "--socket-timeout", "15", "--extractor-retries", "2",
+            // skipping the ~150 machine-translated caption lists makes YouTube's answer much smaller and quicker to process
+            "--extractor-args", "youtube:skip=translated_subs")
 
     private fun jsArgs(): List<String> {
         val qjs = File(ctx.applicationInfo.nativeLibraryDir, "libqjs.so")
@@ -143,7 +150,27 @@ object Engine {
 
     /** android_vr ignores cookies (and fails for logged-in sessions), so use the TV client when cookies are loaded. */
     private fun fallbackArgs(cookie: String?) =
-        listOf("--extractor-args", if (cookie != null) "youtube:player_client=tv" else "youtube:player_client=android_vr")
+        listOf("--extractor-args", "youtube:player_client=" + (if (cookie != null) "default,tv_simply" else "default,android_vr,tv_simply") + ";skip=translated_subs")
+
+    /** aria2c options placed AFTER the library's own (it re-sets --external-downloader-args and would wipe ours); null = keep the library's. */
+    private fun ariaArgs(conns: Int): String? {
+        val cert = File(ctx.noBackupFilesDir, "youtubedl-android/packages/python/usr/etc/tls/cert.pem")
+        if (!cert.exists()) return null
+        return "aria2c:-x $conns -s $conns -k 1M --file-allocation=none --max-tries=6 --retry-wait=2 --connect-timeout=10 --timeout=20 --summary-interval=0 --ca-certificate=${cert.absolutePath}"
+    }
+
+    /** YouTube's own tiny title endpoint: answers in a blink, so the fetch screen can show what is being read while yt-dlp works. */
+    private fun oembedTitle(u: String): String? = try {
+        val c = URL("https://www.youtube.com/oembed?format=json&url=" + java.net.URLEncoder.encode(u, "UTF-8")).openConnection() as HttpURLConnection
+        c.connectTimeout = 4000; c.readTimeout = 4000
+        try { str(JSONObject(c.inputStream.use { readLimited(it, 200_000) }), "title").takeIf { it.isNotEmpty() } } finally { c.disconnect() }
+    } catch (_: Exception) { null }
+
+    // all yt-dlp processes of ALL jobs share these slots (phones choke on 10 parallel Python processes)
+    private val GATE = java.util.concurrent.Semaphore(maxOf(2, minOf(4, Runtime.getRuntime().availableProcessors() / 2)))
+    private val startLock = Any()
+    @Volatile private var botUntil = 0L        // after a YouTube "confirm you're not a bot" every start waits until then
+    private var lastYtStart = 0L
 
     private fun newJob(kind: String): Job = Job(UUID.randomUUID().toString().take(12), kind).also { jobs[it.id] = it }
 
@@ -159,7 +186,7 @@ object Engine {
         val line = m.lines().lastOrNull { it.contains("ERROR") } ?: m.lines().firstOrNull { it.isNotBlank() } ?: m
         val msg = line.removePrefix("ERROR: ").trim()
         if (TERABOX.containsMatchIn(msg)) return "Terabox links are not supported yet: yt-dlp has no Terabox extractor and the app has no Terabox resolver."
-        if (BOT.containsMatchIn(msg)) return "YouTube wants sign-in. Tap ◍ and upload a fresh cookies.txt (exported while logged in), then tap ⟳ to update the engine and retry."
+        if (BOT.containsMatchIn(msg)) return "YouTube is checking this connection (\"confirm you're not a bot\"). The app already retried with other clients. Wait a few minutes, or tap ◍ and add a cookies.txt (it is saved for good once added), then tap ⟳ to update the engine."
         val low = msg.lowercase()
         if (listOf("login required", "rate-limit reached", "need to log in", "log in to", "requested content is not available", "nsfw", "restricted video").any { it in low })
             return "This site wants a logged-in session. Tap ◍, upload a cookies.txt exported while logged in, and retry."
@@ -213,16 +240,30 @@ object Engine {
         killAll(j)
     }
 
+    /** The cookies file to use: the one the page names, else the one saved last time (so a restart / reload never "forgets" it). */
     fun cookiePath(name: String): String? {
-        if (name.isEmpty()) return null
-        val f = File(File(ctx.filesDir, "cookies"), File(name).name)
-        return if (f.exists()) f.absolutePath else null
+        val dir = File(ctx.filesDir, "cookies")
+        for (n in listOf(name, prefs.getString("cookie_file", "") ?: "")) {
+            if (n.isEmpty()) continue
+            val f = File(dir, File(n).name)
+            if (f.isFile && f.length() > 0) return f.absolutePath
+        }
+        return null
+    }
+    fun hasCookies(): Boolean = cookiePath("") != null
+    fun clearCookies() {
+        File(ctx.filesDir, "cookies").listFiles()?.forEach { it.delete() }
+        prefs.edit().remove("cookie_file").apply()
     }
 
     fun saveCookies(text: String): String {
+        if (!text.lineSequence().any { it.count { c -> c == '\t' } >= 6 })
+            throw Exception("That doesn't look like a Netscape cookies.txt (tab-separated lines). Export it again with a \"Get cookies.txt\" browser extension.")
         val d = File(ctx.filesDir, "cookies").apply { mkdirs() }
-        val f = File(d, "c_" + UUID.randomUUID().toString().take(8) + ".txt")
+        val f = File(d, "cookies.txt")
         f.writeText(text)
+        prefs.edit().putString("cookie_file", f.name).apply()
+        d.listFiles()?.filter { it.name != f.name && System.currentTimeMillis() - it.lastModified() > 3600_000L }?.forEach { it.delete() }   // old per-run copies
         return f.name
     }
 
@@ -238,14 +279,31 @@ object Engine {
     private val infoCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>?) = size > 24
     }
+    private val infoAt = ConcurrentHashMap<String, Long>()
     private fun cachePut(u: String, raw: String) {
+        infoAt[u] = System.currentTimeMillis()
         synchronized(infoCache) {
             infoCache[u] = raw
             // also under the canonical page URL, which is what the UI sends later for "Watch"
-            Regex("\"webpage_url\"\\s*:\\s*\"([^\"]+)\"").find(raw)?.groupValues?.get(1)?.let { infoCache[it] = raw }
+            Regex("\"webpage_url\"\\s*:\\s*\"([^\"]+)\"").find(raw)?.groupValues?.get(1)?.let { infoCache[it] = raw; infoAt[it] = System.currentTimeMillis() }
         }
     }
-    private fun cacheGet(u: String): String? = synchronized(infoCache) { infoCache[u] }
+    /** `maxAgeMs`: stream links inside the info expire after a few hours, so reuse only what is fresh. */
+    private fun cacheGet(u: String, maxAgeMs: Long = Long.MAX_VALUE): String? {
+        if (System.currentTimeMillis() - (infoAt[u] ?: 0L) > maxAgeMs) return null
+        return synchronized(infoCache) { infoCache[u] }
+    }
+
+    /** The info the probe already fetched, written to a file so the download can start without extracting the page again. */
+    private fun infoFileFor(jobId: String, k: Int, url: String): File? {
+        if (url.startsWith("direct:") || url.startsWith("ytsearch")) return null
+        val raw = cacheGet(url, 80 * 60_000L) ?: return null
+        if (raw.length > 12_000_000 || !raw.contains("\"formats\"")) return null
+        return try {
+            if (JSONObject(raw).has("entries")) null
+            else File(ctx.cacheDir, "info_${jobId}_$k.json").apply { writeText(raw) }
+        } catch (_: Exception) { null }
+    }
 
     private class PlEntry(val url: String, val title: String)
     private val plCache = object : LinkedHashMap<String, Pair<Long, List<PlEntry>>>(16, 0.75f, true) {
@@ -272,7 +330,11 @@ object Engine {
     }
     private fun plGet(u: String): List<PlEntry>? = synchronized(plCache) { plCache[u]?.takeIf { System.currentTimeMillis() - it.first < 3 * 3600_000L }?.second }
 
-    private fun dump(url: String, mode: String, cookie: String?): String {
+    private fun dump(url: String, mode: String, cookie0: String?): String {
+        val ck = cookie0?.let { copyCookie(it, "p" + UUID.randomUUID().toString().take(6)) }   // yt-dlp writes its cookie file back: never share one between processes
+        try { return dump2(url, mode, ck ?: cookie0, cookie0) } finally { ck?.let { File(it).delete() } }
+    }
+    private fun dump2(url: String, mode: String, cookie: String?, cookieOrig: String?): String {
         fun go(extra: List<String>): String {
             val r = YoutubeDLRequest(url)
             r.addOption("-J"); r.addOption(mode); r.addOption("--no-warnings")
@@ -284,7 +346,7 @@ object Engine {
         return try {
             go(emptyList())
         } catch (e: Exception) {
-            if (FALLBACK.containsMatchIn(e.message ?: "")) go(fallbackArgs(cookie)) else throw e
+            if (FALLBACK.containsMatchIn(e.message ?: "")) go(fallbackArgs(cookieOrig)) else throw e
         }
     }
 
@@ -293,7 +355,7 @@ object Engine {
         if (urls.isEmpty()) { j.fail("Please paste at least one link."); return }
         j.status = "fetching"; j.stage = "Parsing links"; j.progress = 8; j.urls = JSONArray(urls)
         if (!awaitReady(j)) return
-        j.addLog("Engine ready. Cookies: ${if (cookie != null) "loaded" else "not uploaded"}.")
+        j.addLog("Engine ready. " + if (cookie != null) "Cookies file: loaded ✓" else "No cookies file (optional — only needed when a site asks you to sign in).")
         if (urls.size > 1 || SPOTIFY.containsMatchIn(urls[0]) || extOf(urls[0]).isNotEmpty()) { runMultiProbe(j, urls, cookie); return }
         val u = urls[0]
         val playlist = u.contains("list=")
@@ -301,7 +363,12 @@ object Engine {
         j.stage = if (playlist) "Reading playlist" else "Reading link"; j.progress = 40
         j.addLog("Reading metadata (yt-dlp and page scan run in parallel)…")
         val alt = startFallback(u)
-        val raw = try {
+        val hit = if (playlist) null else cacheGet(u, 30 * 60_000L)?.takeIf { it.contains("\"formats\"") }
+        if (hit != null) j.addLog("Reusing the result fetched a moment ago.", "ok")
+        else if (YT_HOST.containsMatchIn(u) && !playlist) thread {
+            oembedTitle(u)?.let { t -> j.addLog("Found: $t", "ok"); if (j.status == "fetching") j.stage = "Reading “${t.take(60)}”" }
+        }
+        val raw = hit ?: try {
             dump(u, if (playlist) "--flat-playlist" else "--no-playlist", cookie)
         } catch (e: Exception) {
             j.addLog("yt-dlp: ${clean(e)} — trying other methods…", "warn")
@@ -1184,6 +1251,8 @@ object Engine {
         @Volatile var err: String? = null
         @Volatile var lastB = 0L
         @Volatile var note = ""
+        @Volatile var info: File? = null    // info fetched while probing: download straight from it (no second extraction)
+        @Volatile var botTries = 0
     }
 
     private const val MAX_WORKERS = 3       // parallel yt-dlp processes per job (phones: each one is already multi-connection)
@@ -1315,7 +1384,9 @@ object Engine {
             if (tasks.isEmpty()) tasks.add(Task(0, urls[0], j.title.ifEmpty { "playlist" }, expected, null, "", true, work))
         } else {
             for ((i, u) in urls.withIndex())
-                tasks.add(Task(i, u, title(i, u.removePrefix("direct:").substringAfterLast('/').ifEmpty { u }.take(70)), size(i), null, fl?.optString(i, "") ?: "", false, tdir(i)))
+                tasks.add(Task(i, u, title(i, u.removePrefix("direct:").substringAfterLast('/').ifEmpty { u }.take(70)), size(i), null, fl?.optString(i, "") ?: "", false, tdir(i))
+                    .also { it.info = infoFileFor(j.id, i, u) })
+            if (tasks.any { it.info != null }) j.addLog("Using the links from the fetch step: no second extraction.", "ok")
         }
         val listMode = tasks.size == 1 && tasks[0].isList
         val nW = if (tasks.size > 1) minOf(MAX_WORKERS, tasks.size) else 1
@@ -1388,9 +1459,12 @@ object Engine {
         j.addLog("Mode: ${j.mode} · $media · format: $fmt")
 
         val ariaOn = java.util.concurrent.atomic.AtomicBoolean(ariaReady)
+        // cover art + tags for mp3/m4a (what YTDLnis/Seal do); switched off by itself if embedding fails
+        val embedOn = java.util.concurrent.atomic.AtomicBoolean(media == "audio" && (af == "mp3" || af == "m4a"))
         fun req(t: Task, extra: List<String>, aria: Boolean, ck: String?): YoutubeDLRequest {
             val u = t.url
-            val r = YoutubeDLRequest(u)
+            val inf = t.info
+            val r = if (inf != null) YoutubeDLRequest(emptyList<String>()).also { it.addOption("--load-info-json", inf.absolutePath) } else YoutubeDLRequest(u)
             r.addOption("-f", if (t.fid.isNotEmpty()) "${t.fid}/$fmt" else fmt)
             val tpl = t.tmpl ?: if (u.startsWith("ytsearch")) {   // name Spotify tracks "Artist - Title"
                 val nm = u.substringAfter(":").removeSuffix(" audio").replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]+"), "_")
@@ -1398,6 +1472,7 @@ object Engine {
                 "$nm.%(ext)s"
             } else "%(title).120B.%(ext)s"
             r.addOption("-o", t.dir.absolutePath + "/" + tpl)
+            if (media == "audio" && embedOn.get()) { r.addOption("--embed-metadata"); r.addOption("--embed-thumbnail"); r.addOption("--convert-thumbnails", "jpg") }
             if (media == "audio") { r.addOption("-x"); r.addOption("--audio-format", af); r.addOption("--audio-quality", if (aq == "0") "0" else minOf(aq.toInt(), if (af == "mp3") 320 else 512).toString() + "K") }
             else r.addOption("--merge-output-format", if (vf == "best") "mkv" else vf)
             if (t.isList) {
@@ -1409,10 +1484,10 @@ object Engine {
             if (aria) {                 // multi-connection downloads for normal files
                 val c = if (nW > 1) 8 else 16
                 r.addOption("--downloader", "libaria2c.so")
-                r.addOption("--downloader-args", "aria2c:-x $c -s $c -k 1M --file-allocation=none")
+                ariaArgs(c)?.let { r.addCommands(listOf("--downloader-args", it)) }   // commands come after the library's options, so ours win
             }
             if (ck != null) r.addOption("--cookies", ck)
-            r.addCommands(commonArgs()); r.addCommands(jsArgs())
+            r.addCommands(commonArgs()); if (inf == null) r.addCommands(jsArgs())
             if (extra.isNotEmpty()) r.addCommands(extra)
             return r
         }
@@ -1437,8 +1512,18 @@ object Engine {
             catch (e: YoutubeDL.CanceledException) { throw e }
             catch (e: Exception) {
                 if (interrupted()) throw e
-                if (FALLBACK.containsMatchIn(e.message ?: "")) {
-                    j.addLog("Retrying with an alternate YouTube client…", "warn")
+                val m = e.message ?: ""
+                if (embedOn.get() && Regex("(?i)postprocessing.*(thumbnail|embed|metadata)|mutagen|atomicparsley|embed-thumbnail").containsMatchIn(m)) {
+                    embedOn.set(false); j.addLog("Cover art could not be embedded; retrying without it…", "warn")
+                    return runYt(t, pid, ck)
+                }
+                if (t.info != null) {      // the saved links may have expired: extract again from the page
+                    j.addLog("Saved stream links did not work; extracting again…", "warn")
+                    t.info = null
+                    return runYt(t, pid, ck)
+                }
+                if (FALLBACK.containsMatchIn(m)) {
+                    j.addLog("Retrying with alternate YouTube clients…", "warn")
                     attempt(fallbackArgs(cookie))
                 } else throw e
             }
@@ -1481,20 +1566,36 @@ object Engine {
         fun runTask(t: Task, w: Int) {
             val pid = "${j.id}-$w"
             val ck = cookie?.let { copyCookie(it, pid) }
+            val isDirect = t.url.startsWith("direct:")
             try {
                 while (true) {
                     if (j.cancel) throw Cancelled()
+                    if (j.paused) { waitResume(j); continue }               // never start new work while paused
+                    if (!isDirect) while (!GATE.tryAcquire(300, java.util.concurrent.TimeUnit.MILLISECONDS)) { if (j.cancel) throw Cancelled() }
                     val g = j.pauseGen
-                    t.state = "run"
+                    var again = false
                     try {
-                        if (t.url.startsWith("direct:")) { t.direct = true; t.engine = "direct ×8"; directDownload(j, t, t.url.removePrefix("direct:"), t.dir) }
+                        // spacing between YouTube extractions + cool-down after a bot check: bursts are what trigger it
+                        if (!isDirect) synchronized(startLock) {
+                            val yt = t.info == null && YT_HOST.containsMatchIn(t.url)
+                            var left = maxOf(botUntil - System.currentTimeMillis(), if (yt) lastYtStart + 1200 - System.currentTimeMillis() else 0L)
+                            while (left > 0 && !j.cancel) { Thread.sleep(minOf(left, 250L)); left -= 250 }
+                            if (yt) lastYtStart = System.currentTimeMillis()
+                        }
+                        if (j.cancel) throw Cancelled()
+                        t.state = "run"
+                        if (isDirect) { t.direct = true; t.engine = "direct ×8"; directDownload(j, t, t.url.removePrefix("direct:"), t.dir) }
                         else { if (t.engine == "yt-dlp" && ariaOn.get()) t.engine = "aria2c ×" + (if (nW > 1) 8 else 16); runYt(t, pid, ck) }
-                        break
                     } catch (e: Exception) {
                         if (j.cancel) throw Cancelled()
-                        if (j.paused || j.pauseGen != g) { waitResume(j); continue }
-                        throw e
-                    }
+                        if (j.paused || j.pauseGen != g) again = true
+                        else if (BOT.containsMatchIn(e.message ?: "") && t.botTries < 2) {
+                            t.botTries++; botUntil = System.currentTimeMillis() + 8000L * t.botTries; again = true
+                            j.addLog("YouTube asked for a sign-in check. Waiting a few seconds, then trying again (${t.botTries}/2)…", "warn")
+                        } else throw e
+                    } finally { if (!isDirect) GATE.release() }
+                    if (!again) break
+                    if (j.paused) waitResume(j)
                 }
                 t.state = "done"; t.linePct = 1.0; t.note = ""
                 flush(false, null, t.dir)       // this file is finished: save it while the others download
@@ -1502,7 +1603,7 @@ object Engine {
             catch (e: Exception) {
                 t.state = "err"; t.err = clean(e); firstErr.compareAndSet(null, t.err)
                 j.addLog("Failed: ${t.title.take(60)} — ${t.err}", "error")
-            } finally { ck?.let { File(it).delete() } }
+            } finally { ck?.let { File(it).delete() }; t.info?.delete() }
         }
         val workers = (0 until nW).map { w ->
             thread(name = "dl-${j.id}-$w") {

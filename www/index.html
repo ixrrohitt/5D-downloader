@@ -235,7 +235,7 @@ body.app .cd .pw{display:grid}.cd .pw{cursor:pointer;box-shadow:var(--out)}
 
 <div class="shade" id="shade"></div>
 <aside class="sheet" id="sh-V"><h3>Vault</h3><div id="lib"></div></aside>
-<aside class="sheet" id="sh-C"><h3>Cookies</h3><label class="drop" for="cf">drop cookies.txt here<br><small>optional · fixes “confirm you’re not a bot”</small><input type="file" id="cf" accept=".txt" hidden></label></aside>
+<aside class="sheet" id="sh-C"><h3>Cookies</h3><label class="drop" for="cf">drop cookies.txt here<br><small>optional · fixes “confirm you’re not a bot”</small><input type="file" id="cf" accept=".txt" hidden></label><p class="hint" id="ckState" style="margin-top:12px"></p><button class="lnk appOnly" id="ckClear" style="display:none">remove saved cookies</button></aside>
 <aside class="sheet" id="sh-U"><h3>Update</h3><div id="updBody"></div></aside>
 <aside class="sheet" id="sh-L"><h3>Log</h3><pre id="log"></pre></aside>
 <div class="toast" id="toast"></div>
@@ -300,7 +300,7 @@ $("#bU").onclick=()=>{render();window.__sheet("U")};render();setTimeout(check,25
 <script>
 (()=>{"use strict";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const S={cookie:"",probe:null,media:"video",res:0,ph:"idle",snd:true,busy:false,disp:0,target:0,speed:0,step:"paste"};
+const S={cookie:(window.Android&&typeof Android.hasCookies==="function"&&Android.hasCookies())?"cookies.txt":"",probe:null,media:"video",res:0,ph:"idle",snd:true,busy:false,disp:0,target:0,speed:0,step:"paste"};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtS=b=>!b?"—":b>1e6?(b/1e6).toFixed(1)+" MB/s":b>1e3?(b/1e3|0)+" KB/s":b+" B/s";
 const fmtE=s=>!s?"—":s<60?s+"s":(s/60|0)+"m "+s%60+"s";
@@ -344,7 +344,7 @@ function proj(A,f4,f5){const cs=A.map(Math.cos),sn=A.map(Math.sin);for(let n=0;n
  for(let p=0;p<10;p++){const i=PL[p][0],j=PL[p][1],x=vt[i],y=vt[j];vt[i]=x*cs[p]-y*sn[p];vt[j]=x*sn[p]+y*cs[p]}
  let k=3.4/(3.4-vt[4]);vt[0]*=k;vt[1]*=k;vt[2]*=k;vt[3]*=k;k=3.2/(3.2-vt[3]);vt[0]*=k;vt[1]*=k;vt[2]*=k;
  const s=1/(3.6-vt[2]*1.4),r=PT[n];r[0]=vt[0]*s*2.2;r[1]=vt[1]*s*2.2;r[2]=s}return PT}
-const cv=$("#c"),g=cv.getContext("2d",{alpha:false});let W,H,Q=0,stars=[];
+const cv=$("#c"),g=cv.getContext("2d",{alpha:false});let W,H,Q=(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)?2:0,stars=[];
 function size(){const d=Q?1:Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);g.fillStyle="#000";g.fillRect(0,0,W,H);
  stars=Array.from({length:Q===0?110:Q===1?50:0},()=>({x:Math.random()*W,y:Math.random()*H,z:Math.random()*.9+.1,p:Math.random()*6}))}
 size();let rzT=0;addEventListener("resize",()=>{clearTimeout(rzT);rzT=setTimeout(()=>{size();cacheMag()},150)});
@@ -358,12 +358,16 @@ function drawN(P,cx,cy,R,h,prog,al,f4,f5){
  if(Q<2)for(let n=0;n<NV;n++){const p=P[n],f=((n&8)?f4:1)*((n&16)?f5:1);if(f<.05)continue;g.fillStyle="hsla("+h+",100%,84%,"+al*f*.9+")";g.beginPath();g.arc(cx+p[0]*R,cy+p[1]*R,1.3+p[2]*3.6,0,6.283);g.fill()}}
 const K={hue:{idle:262,fetch:200,download:190,merge:320,convert:150,zip:40,done:140,error:350},sc:{idle:1,fetch:1.06,download:1,merge:.85,convert:1.04,zip:.62,done:1.12,error:.95},sp:{idle:1,fetch:4,download:2.4,merge:2,convert:3,zip:6,done:.8,error:.3},
  st:{paste:[.46,1,0],fetch:[.46,1.08,1],choose:[.25,.5,1],prog:[.47,1.1,1],done:[.4,.85,1]}};
-const A=new Array(10).fill(0);let hue=262,sc=1,sp=1,mx=0,my=0,tx=0,ty=0,cyk=.46,stk=1,f4=0,f5=0,T=0,last=0,ema=16,lastQ=0,parts=[],rings=[],lastPct=-1;
+const A=new Array(10).fill(0);let hue=262,sc=1,sp=1,mx=0,my=0,tx=0,ty=0,cyk=.46,stk=1,f4=0,f5=0,T=0,last=0,lastDraw=0,lastRaf=0,ema=16,lastQ=0,parts=[],rings=[],lastPct=-1;
 function boom(){for(let i=0;i<90;i++){const a=Math.random()*6.283,v=2+Math.random()*9;parts.push({x:W/2,y:H*cyk,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,h:hue+Math.random()*90-45})}rings.push({r:0,a:1},{r:-90,a:1})}
 const wrap=a=>{a%=6.2832;return a>3.1416?a-6.2832:a<-3.1416?a+6.2832:a};
-function frame(now){requestAnimationFrame(frame);if(document.hidden){last=now;return}
- const dt=Math.min(.05,(now-last)/1000||.016);last=now;T+=dt;const q=k=>Math.min(1,dt*k);
- ema+=(dt*1000-ema)*.04;if(T-lastQ>2.5){if(ema>27&&Q<2){Q++;lastQ=T;size()}}
+const plEl=$("#pl");
+function frame(now){requestAnimationFrame(frame);
+ if(document.hidden||plEl.classList.contains("on")){last=now;lastRaf=now;lastDraw=now;return}   // nothing to see: no work (hidden tab / the player covers the screen)
+ const rd=now-lastRaf;lastRaf=now;if(rd>0&&rd<250)ema+=(rd-ema)*.04;                            // measured on every vsync: does the device keep up?
+ if(now-lastDraw<(S.ph==="idle"&&!parts.length&&!rings.length?42:30))return;lastDraw=now;        // ~30 fps (22 when idle): half the battery/GPU of 60, motion is time-based so it looks the same
+ const dt=Math.min(.05,(now-last)/1000||.033);last=now;T+=dt;const q=k=>Math.min(1,dt*k);
+ if(T-lastQ>2.5){if(ema>27&&Q<2){Q++;lastQ=T;size()}}
  const ph=S.ph,[st,ss,d4]=K.st[S.step];
  hue+=(K.hue[ph]-hue)*q(2.2);sc+=(K.sc[ph]-sc)*q(2.5);sp+=(K.sp[ph]+(ph==="download"?Math.min(S.speed/1.6e6,5):0)-sp)*q(1.8);
  tx+=(mx-tx)*q(3.5);ty+=(my-ty)*q(3.5);cyk+=(st-cyk)*q(2.6);stk+=(ss-stk)*q(2.6);
@@ -684,7 +688,10 @@ $("#goD").onclick=async()=>{
   addJob(job_id,p.title+(ix.length>1?" ("+ix.length+")":""));toast("Added to downloads \u2014 paste the next link");reset()}
  catch(err){toast(err.message)}};
 
-async function upCookie(f){if(!f)return;const fd=new FormData();fd.append("file",f);try{const j=await api("/api/cookies",{method:"POST",body:fd});S.cookie=j.cookies_file;toast("cookies loaded");chord([600,900]);sheet(null)}catch(e){toast(e.message)}}
+function ckUI(){const on=!!S.cookie;const e=$("#ckState");if(e)e.textContent=on?"✓ cookies saved on this phone — used automatically, even after a restart":"no cookies saved";const b=$("#ckClear");if(b)b.style.display=on&&window.Android&&typeof Android.clearCookies==="function"?"":"none"}
+$("#ckClear").onclick=()=>{try{Android.clearCookies()}catch(_){}S.cookie="";ckUI();toast("cookies removed")};
+ckUI();
+async function upCookie(f){if(!f)return;const fd=new FormData();fd.append("file",f);try{const j=await api("/api/cookies",{method:"POST",body:fd});S.cookie=j.cookies_file;ckUI();toast("cookies saved");chord([600,900]);sheet(null)}catch(e){toast(e.message)}}
 $("#cf").onchange=e=>upCookie(e.target.files[0]);
 async function refreshLib(){try{const f=(await api("/api/files")).files||[];$("#lib").innerHTML=f.length?f.map(x=>`<div class="li"><div class="n">${esc(x.name)}<br><small style="color:var(--mu)">${x.size_mb} MB</small></div>${x.uri?`<a href="#" data-uri="${esc(x.uri)}">OPEN</a><a href="#" data-share="${esc(x.uri)}">SHARE</a>`:`<a href="${x.url}" download>SAVE</a>`}<button data-p="${esc(x.path)}">RM</button></div>`).join(""):'<p class="hint">empty</p>';
  $$("#lib button").forEach(b=>b.onclick=async()=>{if(!confirm("Delete "+b.dataset.p+"?"))return;try{await fetch("/api/files",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:b.dataset.p})});refreshLib()}catch(e){toast(e.message)}})}catch(e){}}
