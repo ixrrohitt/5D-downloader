@@ -77,6 +77,9 @@ class MainActivity : Activity() {
                     // "watch without downloading": media is fetched by the app (with the right headers) and handed to the player
                     if (r.url.host == "appassets.androidplatform.net" && path.startsWith("/stream/"))
                         return Engine.openStream(path.removePrefix("/stream/"), r.requestHeaders["Range"])
+                    // HLS (.m3u8) playlists + segments for the player (fetched by the app with the right headers)
+                    if (r.url.host == "appassets.androidplatform.net" && path.startsWith("/hls/"))
+                        return Engine.openHls(r.url, r.requestHeaders["Range"])
                     // caption files for the player
                     if (r.url.host == "appassets.androidplatform.net" && path.startsWith("/sub/"))
                         return Engine.openSub(path.removePrefix("/sub/"))
@@ -145,7 +148,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun startWatch(json: String): String = Engine.startWatch(json)
         @JavascriptInterface fun listJobs(): String = Engine.listJobs()
         /** Engine feature level: 2 = downloads dock (per-file rows, parallel workers), watch player with quality/audio/captions. */
-        @JavascriptInterface fun engineApi(): String = "3"
+        @JavascriptInterface fun engineApi(): String = "5"
         /** The saved cookies.txt survives restarts; the page asks on start so it never says "not uploaded" by mistake. */
         @JavascriptInterface fun hasCookies(): Boolean = Engine.hasCookies()
         @JavascriptInterface fun clearCookies() { Engine.clearCookies() }
@@ -159,6 +162,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun saveCookies(text: String): String = Engine.saveCookies(text)
         @JavascriptInterface fun startEngineUpdate(): String = Engine.startEngineUpdate()
         @JavascriptInterface fun engineVersion(): String = Engine.engineVersion()
+
+        /** Built-in browser (video detection + Download bar). */
+        @JavascriptInterface fun openBrowser(url: String) {
+            runOnUiThread { try { startActivity(Intent(this@MainActivity, BrowserActivity::class.java).putExtra("url", url)) } catch (_: Exception) {} }
+        }
 
         @JavascriptInterface fun uiReady() { uiReady = true }
         @JavascriptInterface fun takeShared(): String { val u = pendingShared ?: ""; pendingShared = null; return u }

@@ -1,9 +1,10 @@
 {
-  "version": 10,
-  "apk_version": 10,
-  "min_apk": 10,
+  "version": 12,
+  "apk_version": 12,
+  "min_apk": 12,
   "files": [
-    "index.html"
+    "index.html",
+    "hls.min.js"
   ],
-  "notes": "Faster downloads (no second extraction, working aria2c 16-connection splitting), cookies are remembered, bot-check retries, lighter animation. Needs app build 10."
+  "notes": "Built-in browser with video detection + Download bar, smoother app, smoother streaming (quality/audio switch without restart), ads filtered out of scan results, faster fragment downloads. Needs app build 12."
 }

@@ -30,6 +30,26 @@ YouTube (and many other sites) downloader with a 3D/4D/5D animated UI. Two ways 
 | **Spotify** | Track / album / playlist links: the track list is read from Spotify and each song is found and downloaded as audio from YouTube (Spotify audio itself is DRM-protected). |
 | **Layout** | Buttons never overlap: screens scroll when there is a lot to show, and the hover "magnet" effect is tiny and mouse-only. |
 
+
+## Build 11 — "any website" fixes
+| Area | What changed |
+|---|---|
+| **Fetch (other websites)** | If yt-dlp cannot read a link the app now tries, in order: **page scan** (video files, `og:video`, `<video>/<source>`, **HLS `.m3u8` / DASH `.mpd` streams** hidden in scripts, one level of **iframes**) → yt-dlp's **generic extractor only** → a **hidden browser** that loads the page, presses play and records the video / stream requests it makes. The page is sent along as `Referer` (many CDNs return 403 without it). `list=` only means "playlist" on YouTube now. |
+| **"Requested format is not available"** | The format selector now always ends in something that matches whatever the site has; format ids with `( ) [ ] , /` or spaces (which made yt-dlp reject the whole selector) are no longer sent; a failed selector is retried once with the most flexible one. Sites that report no codec / no height (plain `<video>` pages, HLS) are classified correctly instead of as "audio only". |
+| **Watch without downloading** | The stream-token store used to be wiped (`clear()`) after 40–60 entries, killing the video that was playing → now a bounded LRU. Redirects (http→https), media types, `Range` and `Referer` are handled; an expired link answers "gone" so the player refreshes itself. **HLS** plays through hls.js via an in-app proxy that rewrites playlists (headers, keys, segments). When something fails the player tries: another link → refreshed links → a lower quality → shows the real reason. A failing separate audio stream falls back to a single file with sound. Info cache is 20 min (was unlimited, so stale links). |
+| **Download** | Direct files: HTML "error pages" are no longer saved as `.mp4`, servers that reject Range probes are retried, endless reconnect loops are capped. The yt-dlp updater no longer starts while a fetch / watch is running. |
+| **PC version** | Same fallbacks (generic extractor, page scan, iframes, HLS), relaxed selector, and a download that produced no file is now reported as an error instead of "complete". |
+
+New file `www/hls.min.js` (hls.js 1.5.17) ships with the UI update; `android/.../PageScan.kt` holds the page-scan / HLS-rewrite logic.
+
+
+## Build 12 — browser, smoothness, ads
+- **🌐 Built-in browser** (button in the top bar; also offered when a link cannot be read). Browse any site, play the video: a bar at the bottom shows *"N videos detected"* with a **Download** button → pick the video → pick the quality (sizes shown) → the normal download engine. Pop-up / ad-network requests are blocked, the page's longest `<video>` is marked ★ (ads are short), and the browser's login cookies are used. File downloads started by a page (zip, apk, pdf, mp4 …) are taken over by the app (cookies + Referer kept).
+- **Smoother UI:** the endless background/height animations on every running download (repainted every frame) are gone, progress bars move with GPU transforms, polling is lighter and pauses when the screen is off.
+- **Streaming:** YouTube-style 10 MB range pieces (no throttling → no endless buffering), servers that ignore `Range` are handled by the app so seeking never restarts from 0, audio/video drift is corrected by nudging speed instead of seeking. **Changing quality keeps the sound playing and the last picture on screen and resumes at the same second; changing the audio track does not touch the video at all.**
+- **Ads instead of the video:** scanned streams are probed and ranked by duration, files by size; short ones (ads / previews / pre-rolls) are dropped, ad-ish URLs are ignored.
+- **Downloads:** all fragment threads go to a single download (`-N 16`), aria2c disk cache, lighter job updates. `http://` links now work (cleartext allowed).
+
 ## Which APK?
 | File | For | Size |
 |---|---|---|

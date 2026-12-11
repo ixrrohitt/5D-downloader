@@ -203,10 +203,20 @@ body.app .cd .pw{display:grid}.cd .pw{cursor:pointer;box-shadow:var(--out)}
 #plr{animation:plIn .35s var(--e)}
 @keyframes plIn{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.chips .ch,#plr{animation:none}}
+/* smoothness: no endless background/height animations (they repaint every frame), progress via transform, jobs isolated from the rest of the page */
+.jb .glow,.jb .ic i,.jbar i{animation:none!important}
+.jb{contain:layout paint style}
+.jb .glow{background:linear-gradient(90deg,transparent,#7c5cff,#00e5ff,#ff3d9a,transparent)}
+.jb .ic i{height:65%}
+.jbar{overflow:hidden}
+.jbar i{width:100%!important;transform-origin:0 50%;transform:scaleX(0);transition:transform .8s linear;background-size:100% 100%!important;will-change:transform}
+.jbar i.full{transform:scaleX(1)}
+#pfz{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;display:none;pointer-events:none;z-index:1}
+#pfz.on{display:block}
 </style></head><body>
 <canvas id="c"></canvas><div id="bglog" aria-hidden="true"></div>
 <div class="bar"><div class="mark grad">3·4·5D</div><div class="sp"></div>
- <button class="ib" id="bV" aria-label="vault">⌂</button><button class="ib" id="bC" aria-label="cookies">◍</button><button class="ib" id="bL" aria-label="log">≡</button><button class="ib appOnly" id="bU" aria-label="update">⟳</button><button class="ib" id="bS" aria-label="sound">♪</button></div>
+ <button class="ib" id="bV" aria-label="vault">⌂</button><button class="ib" id="bC" aria-label="cookies">◍</button><button class="ib" id="bL" aria-label="log">≡</button><button class="ib appOnly" id="bB" aria-label="browser" title="Browser: play a video on any site, then Download">🌐</button><button class="ib appOnly" id="bU" aria-label="update">⟳</button><button class="ib" id="bS" aria-label="sound">♪</button></div>
 
 <section class="step on" id="s-paste"><div class="big" data-big>PASTE</div>
  <div class="field"><input id="url" placeholder="paste any link: video, photo, reel, post, song…" autocomplete="off" spellcheck="false"><button class="orb mag" id="goF" aria-label="go">→</button></div>
@@ -224,7 +234,7 @@ body.app .cd .pw{display:grid}.cd .pw{cursor:pointer;box-shadow:var(--out)}
 
 <div id="dock"><div id="dh"><b>DOWNLOADS</b><span id="dn"></span><i>&#9662;</i></div><div id="dl2"></div></div>
 <div id="pl"><div id="pbox" class="paused">
- <video id="pv" playsinline></video><audio id="pa" preload="auto"></audio>
+ <video id="pv" playsinline preload="auto"></video><canvas id="pfz"></canvas><audio id="pa" preload="auto"></audio>
  <div id="ptl"></div><div id="psp"></div><button id="pbig" aria-label="play">&#9654;</button>
  <div class="pmenu" id="pmq"></div><input type="file" id="psf" accept=".srt,.vtt,.txt" hidden>
  <div class="pctl"><div class="pseek" id="pseek"><i class="pbuf" id="pbuf"></i><i class="pfill" id="pfill"></i></div>
@@ -247,20 +257,27 @@ const J=(o,c=200)=>new Response(JSON.stringify(o),{status:c,headers:{"Content-Ty
 /* size/estimate logic (same as the PC server) */
 const EST={144:19e3,240:37e3,360:62e3,480:112e3,720:225e3,1080:437e3},none=c=>!c||c==="none";
 const fsz=(f,d)=>{let s=f.filesize||f.filesize_approx;if(!s&&f.tbr&&d)s=f.tbr*125*d;return s?Math.round(s):0};
-function sizesOf(fm,d){let ba=null,bs=-1;for(const f of fm)if(none(f.vcodec)&&!none(f.acodec)){const k=(f.ext==="m4a"?1e6:0)+(f.abr||0);if(k>bs){bs=k;ba=f}}
- const asz=ba?fsz(ba,d):0,by={};for(const f of fm){const h=f.height;if(!h||none(f.vcodec))continue;const z=fsz(f,d);if(!z)continue;const k=(f.ext==="mp4"?1e15:0)+z;if(!by[h]||k>by[h][0])by[h]=[k,z+(none(f.acodec)?asz:0)]}
+const VEXT=/^(mp4|m4v|webm|mkv|mov|flv|ts|3gp|avi|wmv|mpe?g|ogv|f4v|m3u8|unknown_video)$/i,AEXT=/^(m4a|mp3|aac|opus|ogg|oga|wav|flac|weba|wma|ac3|mka|m4b|unknown_audio)$/i;
+/* sites often give no height/codec: derive the height from resolution / note / id text, and treat "unknown" codec as unknown (not as "none") */
+function hOf(f){if(f.height>0)return f.height|0;
+ for(const x of[f.resolution,f.format_note,f.format,f.format_id]){const t=x==null?"":String(x);let m=t.match(/(\d{3,4})x(\d{3,4})/);if(m)return+m[2];m=t.match(/(?<!\d)(\d{3,4})[pP](?![a-zA-Z])/);if(m)return+m[1]}
+ return f.width>0?Math.round(f.width*9/16):0}
+function vcOf(f){if(f.vcodec==="none")return"none";if(f.vcodec)return f.vcodec;return(hOf(f)||f.width||!AEXT.test(f.ext||"")||VEXT.test(f.ext||""))?"unknown":"none"}
+function acOf(f){if(f.acodec==="none")return"none";if(f.acodec)return f.acodec;return"unknown"}
+function sizesOf(fm,d){let ba=null,bs=-1;for(const f of fm)if(none(vcOf(f))&&!none(acOf(f))){const k=(f.ext==="m4a"?1e6:0)+(f.abr||0);if(k>bs){bs=k;ba=f}}
+ const asz=ba?fsz(ba,d):0,by={};for(const f of fm){const h=hOf(f);if(!h||none(vcOf(f)))continue;const z=fsz(f,d);if(!z)continue;const k=(f.ext==="mp4"?1e15:0)+z;if(!by[h]||k>by[h][0])by[h]=[k,z+(none(acOf(f))?asz:0)]}
  const o={};for(const h in by)o[h]=by[h][1];return o}
 function entry(i,url){const d=i.duration,th=i.thumbnail||(i.thumbnails&&i.thumbnails.length?i.thumbnails[i.thumbnails.length-1].url:null);let sizes=sizesOf(i.formats||[],d),est=false;
  if(!Object.keys(sizes).length&&d){sizes={};for(const h in EST)sizes[h]=Math.round(d*EST[h]);est=true}
- const fm=(i.formats||[]).filter(f=>f.format_id&&f.ext!=="mhtml"&&!/storyboard/i.test(f.format_note||"")).map(f=>({id:f.format_id,ext:f.ext,h:f.height||0,fps:f.fps||0,vc:f.vcodec||"",ac:f.acodec||"",abr:f.abr||0,tbr:f.tbr||0,sz:f.filesize||f.filesize_approx||0,ap:!f.filesize}));
+ const fm=(i.formats||[]).filter(f=>f.format_id!=null&&f.ext!=="mhtml"&&!/storyboard/i.test(f.format_note||"")).map(f=>({id:String(f.format_id),ext:f.ext,h:hOf(f),fps:f.fps||0,vc:vcOf(f),ac:acOf(f),abr:f.abr||0,tbr:f.tbr||0,sz:f.filesize||f.filesize_approx||0,ap:!f.filesize}));
  return{title:i.title||url||"(untitled)",url:i.webpage_url||url,duration:d,thumbnail:th,sizes,est,audio:d?Math.round(d*24000):null,fm}}
 const cache={};
 function buildProbe(j){if(cache[j.id])return cache[j.id];const raws=j.raw||[],videos=[];let title="video",hs=null,ab=0;
  for(const r of raws){try{const o=JSON.parse(r);for(const f of(o.formats||[]))if(f.acodec&&f.acodec!=="none"&&f.abr>ab)ab=f.abr}catch(_){}}
  if(j.mode==="multiple"){raws.forEach((r,i)=>{let e;try{e=entry(JSON.parse(r),j.urls[i])}catch(_){e={title:j.urls[i],url:j.urls[i],duration:null,thumbnail:null,sizes:{},est:false,audio:null}}videos.push(e)});title=videos.length+" videos";const s=new Set();videos.forEach(v=>{(v.fm||[]).forEach(f=>{if(f.h&&!none(f.vc))s.add(f.h)});Object.keys(v.sizes).forEach(h=>s.add(+h))});hs=[...s].sort((a,b)=>a-b)}
  else{const info=JSON.parse(raws[0]);title=info.title||"video";
-  if(j.mode==="playlist"||info.entries){for(const e of(info.entries||[]).slice(0,200)){if(!e)continue;let u=e.url||e.webpage_url||"";if(u&&!u.startsWith("http"))u="https://www.youtube.com/watch?v="+u;videos.push(entry(e,u))}}
-  else{videos.push(entry(info,j.urls[0]));hs=[...new Set((info.formats||[]).filter(f=>f.height&&f.vcodec!=="none").map(f=>f.height))].sort((a,b)=>a-b)}}
+  if(j.mode==="playlist"||info.entries){for(const e of(info.entries||[]).slice(0,200)){if(!e)continue;let u=e.url||e.webpage_url||"";if(u&&!u.startsWith("http")&&/^[\w-]{11}$/.test(u)&&/^youtube/i.test(e.ie_key||"Youtube"))u="https://www.youtube.com/watch?v="+u;if(u)videos.push(entry(e,u))}}
+  else{videos.push(entry(info,j.urls[0]));hs=[...new Set((info.formats||[]).filter(f=>hOf(f)&&vcOf(f)!=="none").map(f=>hOf(f)))].sort((a,b)=>a-b)}}
  return cache[j.id]={title,is_playlist:j.mode==="playlist",videos,resolutions:hs&&hs.length?hs:(j.mode==="playlist"?[144,240,360,480,720,1080]:[]),mode:j.mode,urls:j.urls,abr:Math.round(ab)}}
 /* /api/* → on-device engine (same contract as the PC server, so the UI is identical) */
 window.fetch=async(url,o={})=>{const u=typeof url==="string"?url:url.url;if(!u.startsWith("/api/"))return realFetch(url,o);const m=(o.method||"GET").toUpperCase(),b=o.body;
@@ -433,14 +450,17 @@ function buildAq(reset){const ab=S.abrMax||0,af=S.af||"mp3",cap=af==="mp3"?320:5
 function updAq(aud){const e=$("#aqual");if(e)e.style.display=(aud&&["mp3","m4a","opus","ogg","aac"].includes(S.af))?"":"none"}
 document.addEventListener("click",e=>{const q=e.target.closest("[data-aq]");if(q){S.aq=q.dataset.aq;$$("#aqual .ch").forEach(x=>x.classList.toggle("on",x===q));tone(600,.2);updateSizes()}const v=e.target.closest("[data-vf]"),a=e.target.closest("[data-af]");if(v){S.vf=v.dataset.vf;$$("#vfmt .ch").forEach(x=>x.classList.toggle("on",x===v));tone(600,.2);updateSizes()}if(a){S.af=a.dataset.af;$$("#afmt .ch").forEach(x=>x.classList.toggle("on",x===a));tone(600,.2);buildAq(false);updAq(S.media==="audio");updateSizes()}});
 $("#chips").onclick=e=>{const c=e.target.closest("[data-r]");if(!c)return;S.res=+c.dataset.r;$$("#chips .ch").forEach(x=>x.classList.toggle("on",x===c));updateSizes();tone(600,.2)};
-function fail(msg,back){logOff();S.busy=false;try{localStorage.removeItem("ytdl_job")}catch(_){}$("#fErr").textContent=msg;toast(msg.slice(0,60));phase("error");go(back);setTimeout(()=>phase("idle"),50)}
+function openBr(u){if(window.Android&&typeof Android.openBrowser==="function")Android.openBrowser(u||"")}
+function fail(msg,back){logOff();S.busy=false;try{localStorage.removeItem("ytdl_job")}catch(_){}const fe=$("#fErr");fe.textContent=msg;
+ {const m=(($("#url")||{}).value||"").match(/https?:\/\/\S+/);if(m&&window.Android&&typeof Android.openBrowser==="function"){const b=document.createElement("button");b.className="lnk";b.textContent="\ud83c\udf10 Open this page in the in-app browser (play the video, then Download)";b.onclick=()=>openBr(m[0]);fe.appendChild(document.createElement("br"));fe.appendChild(b)}}
+ toast(msg.slice(0,60));phase("error");go(back);setTimeout(()=>phase("idle"),50)}
 function phaseOf(j,cur){const s=j.stage||"";if(j.status==="done")return"done";if(j.status==="error")return"error";if(/Merg/i.test(s))return"merge";if(/Extract|Convert|Audio/i.test(s))return"convert";if(/ZIP/i.test(s))return"zip";if(j.status==="fetching")return"fetch";if(/^Downloading/i.test(s))return"download";return cur}
 async function poll(id){const my=++tok;let fails=0;
  for(;;){await sleep(500);if(my!==tok)return;let j;
   try{j=await api("/api/job/"+id);fails=0}catch(e){if(++fails>=6||/unknown job/.test(e.message)){if(my===tok)fail(/unknown job/.test(e.message)?"Job lost — the engine restarted":"Lost connection to the engine","paste");return}continue}
   if(my!==tok)return;logs(j.log);logBg(j.log);S.speed=j.speed||0;
   S.target=j.progress||0;$("#fS").textContent=j.stage||j.status;
-  if(j.status==="probe_done"){logOff();S.probe=j.probe;S.target=0;phase("idle");showProbe(j.probe);return}
+  if(j.status==="probe_done"){if(!j.probe||!j.probe.videos||!j.probe.videos.length){fail("No video was found for this link. Try the direct video link, or add cookies.txt (◍) if the site needs a login.","paste");return}logOff();S.probe=j.probe;S.target=0;phase("idle");showProbe(j.probe);return}
   if(j.status==="error"){fail(j.error||"Fetch failed","paste");return}}}
 let fetching=false;
 async function doFetch(){if(fetching)return;const url=$("#url").value.trim();if(!url){$("#fErr").textContent="paste a link first";return}
@@ -490,8 +510,9 @@ function detail(u,j){
   r.s.textContent=st==="wait"?"Waiting\u2026":st==="process"?(x.note||"Merging / converting\u2026"):st==="done"?"Saved"+(x.size?" \u00b7 "+fb(x.size):""):st==="err"?"Failed"+(x.err?" \u00b7 "+x.err.slice(0,70):""):u.paused?"Paused":(x.size?fb(x.bytes||0)+" / "+fb(x.size)+" \u00b7 ":(x.bytes?fb(x.bytes)+" \u00b7 ":""))+fmtS(x.speed)+(x.engine?" \u00b7 "+x.engine:"");
   cells(r.c,x)}
  for(const [k,r] of [...u.rows])if(!seen.has(k)){r.el.remove();u.rows.delete(k)}}
+const KNOWN=new Set();
 function addJob(id,title){
- if(JB.has(id))return;
+ if(JB.has(id))return;KNOWN.add(id);
  const d=document.createElement("div");d.className="jb";
  d.innerHTML='<i class="glow"></i><div class="jt"><span class="ic"><i></i><i></i><i></i></span><b></b><em>0%</em></div><div class="jbar"><i></i></div><div class="jch"><span data-c="sp">starting</span><span data-c="et"></span><span data-c="n"></span></div><div class="js">starting\u2026</div><div class="ja"><button data-a="p">\u275a\u275a PAUSE</button><button data-a="d">\u25be DETAILS</button><button class="x" data-a="c">\u2715 CANCEL</button></div><div class="jd"><canvas class="jsp"></canvas><div class="jst"><div><small>speed</small><b data-s="sp">\u2014</b></div><div><small>time left</small><b data-s="et">\u2014</b></div><div><small>received</small><b data-s="rc">\u2014</b></div><div><small>parallel</small><b data-s="cn">\u2014</b></div></div><div class="jrw"></div></div>';
  d.querySelector("b").textContent=title||"download";
@@ -507,7 +528,7 @@ function addJob(id,title){
 function endJob(u,cls,err,links){
  u.fin=true;u.paused=false;u.el.classList.remove("pa");
  {const c=u.q("[data-c=sp]");if(c)c.textContent=cls==="ok"?"\u2713 complete":"failed";const e2=u.q("[data-c=et]");if(e2)e2.textContent=""}u.el.classList.add(cls);
- u.q(".jt em").textContent=cls==="ok"?"\u2713":"!";u.q(".jbar i").style.width="100%";
+ u.q(".jt em").textContent=cls==="ok"?"\u2713":"!";u.q(".jbar i").style.transform="scaleX(1)";
  const a=u.q(".ja"),db=u.q("[data-a=d]");
  if(cls==="ok"){const L=links.length>4?links.slice(0,3):links;u.q(".js").textContent=links.length?"Saved in Downloads/5D-Downloader":"Nothing came out \u2014 check the log";
   a.innerHTML=L.map(x=>'<a href="#" data-uri="'+esc(x.uri)+'">\u25b6 '+esc(x.name)+" \u00b7 "+x.size_mb+' MB</a><button data-share="'+esc(x.uri)+'">share</button>').join("")+(L.length<links.length?"<span class=\"js\">+"+(links.length-L.length)+" more</span>":"");
@@ -521,7 +542,7 @@ function endJob(u,cls,err,links){
 async function pollJob(u){
  let fails=0;
  for(;;){
-  await sleep(u.paused?1500:700);if(!JB.has(u.id))return;
+  await sleep(document.hidden?4000:u.paused?1500:JB.size>2?1200:800);if(!JB.has(u.id))return;
   let j;
   try{j=await api("/api/job/"+u.id);fails=0}
   catch(e){if(++fails>=6||/unknown job/.test(e.message)){endJob(u,"er",/unknown job/.test(e.message)?"Job lost \u2014 the app was restarted":"Lost connection to the engine");return}continue}
@@ -529,7 +550,7 @@ async function pollJob(u){
   const t=Math.max(1,j.total_items||1),d=j.completed_items||0,op=j.overall_pct;
   const pct=j.status==="done"?100:(op>=0?Math.min(99,op):Math.min(99,(d+(j.current_pct||0)/100)/t*100));
   u.pct=Math.max(u.pct,pct);
-  u.q(".jt em").textContent=Math.floor(u.pct)+"%";u.q(".jbar i").style.width=u.pct+"%";
+  {const e=u.q(".jt em"),t=Math.floor(u.pct)+"%";if(e.textContent!==t)e.textContent=t}u.q(".jbar i").style.transform="scaleX("+(u.pct/100)+")";
   u.el.classList.toggle("pa",u.paused);
   {const c=k=>u.q("[data-c="+k+"]");
    c("sp").textContent=u.paused?"\u275a\u275a paused":"\u2193 "+fmtS(j.speed);
@@ -542,12 +563,15 @@ async function pollJob(u){
   if(j.status==="done"){endJob(u,"ok",null,j.links||[]);return}
   if(j.status==="error"){endJob(u,"er",j.error||"Download failed");return}
   if(j.status==="cancelled"){toast("Download cancelled");JB.delete(u.id);u.el.remove();dockUpd();return}}}
-if(window.Android)api("/api/jobs").then(r=>(r.jobs||[]).forEach(j=>addJob(j.id,j.title))).catch(()=>{});
+if(window.Android){
+ const syncJobs=()=>{if(document.hidden)return;api("/api/jobs").then(r=>(r.jobs||[]).forEach(j=>{if(j.kind!=="download"&&j.kind!==undefined)return;if(!KNOWN.has(j.id))addJob(j.id,j.title)})).catch(()=>{})};
+ syncJobs();setInterval(syncJobs,3000);document.addEventListener("visibilitychange",syncJobs);
+ $("#bB").onclick=()=>{const m=(($("#url")||{}).value||"").match(/https?:\/\/\S+/);openBr(m?m[0]:"")}}
 
 /* ===== watch player: quality menu, audio tracks, captions, speed (video + separate audio kept in sync) ===== */
 if(!window.Android){const w=$("#watch");if(w)w.style.display="none"}
 const pl=$("#pl"),pbox=$("#pbox"),pv=$("#pv"),pa=$("#pa"),mq=$("#pmq");
-const P={W:null,q:0,ai:0,wantH:0,url:"",title:"",vol:1,mut:false,spd:1,tk:0,iv:0,hide:0,retried:false,cd:0,cc:-1,cues:[],alt:0,sep:false};
+const P={W:null,q:0,ai:0,wantH:0,url:"",title:"",vol:1,mut:false,spd:1,tk:0,iv:0,hide:0,retried:false,cd:0,cc:-1,cues:[],alt:0,sep:false,lt:0,hv:null,ha:null,drops:0,sw:0,lastAi:-1};
 const SPD=[1,1.25,1.5,2,.75],isOn=()=>pl.classList.contains("on");
 const abs=()=>pv.currentTime||0;
 const pdur=()=>{const d=pv.duration;return isFinite(d)&&d>0?d:((P.W&&P.W.duration)||0)};
@@ -558,19 +582,23 @@ function play(){const p=pv.play();if(p&&p.catch)p.catch(()=>{})}
 const toggle=()=>{pv.paused?play():pv.pause()};
 function wake(){pbox.classList.remove("idle");clearTimeout(P.hide);P.hide=setTimeout(()=>pbox.classList.add("idle"),2800)}
 /* the separate audio element follows the video */
-const asy=()=>{if(P.sep&&Math.abs(pa.currentTime-pv.currentTime)>.35)pa.currentTime=pv.currentTime};
-pv.addEventListener("play",()=>{if(P.sep){pa.currentTime=pv.currentTime;pa.play().catch(()=>{})}});
+/* small drift: nudge the audio speed (no network, no stutter); only a big drift seeks the audio */
+const asy=()=>{if(!P.sep||P.sw||pv.paused)return;const d=pa.currentTime-pv.currentTime,ad=Math.abs(d);
+ if(ad>.8){pa.currentTime=pv.currentTime;pa.playbackRate=pv.playbackRate}
+ else if(ad>.12)pa.playbackRate=pv.playbackRate*(d>0?.95:1.05);
+ else if(pa.playbackRate!==pv.playbackRate)pa.playbackRate=pv.playbackRate};
+pv.addEventListener("play",()=>{if(P.sep){if(!P.sw)pa.currentTime=pv.currentTime;pa.play().catch(()=>{})}});
 pv.addEventListener("playing",()=>{if(P.sep){asy();pa.play().catch(()=>{})}});
-pv.addEventListener("pause",()=>{if(P.sep)pa.pause()});
-pv.addEventListener("waiting",()=>{if(P.sep)pa.pause()});
-pv.addEventListener("seeking",()=>{if(P.sep)pa.currentTime=pv.currentTime});
+pv.addEventListener("pause",()=>{if(P.sep&&!P.sw)pa.pause()});
+pv.addEventListener("waiting",()=>{if(P.sep&&!P.sw)pa.pause()});
+pv.addEventListener("seeking",()=>{if(P.sep&&!P.sw)pa.currentTime=pv.currentTime});
 pv.addEventListener("ratechange",()=>{pa.playbackRate=pv.playbackRate});
 pv.addEventListener("volumechange",()=>{pa.volume=pv.volume;pa.muted=pv.muted});
 function pickQ2(vs){const lim=P.wantH||1e9;let k=-1;vs.forEach((v,i)=>{if((v.h||0)<=lim&&!v.enc)k=i});if(k<0)vs.forEach((v,i)=>{if((v.h||0)<=lim)k=i});if(k<0)k=0;
  if(!P.wantH){let j=-1;vs.forEach((v,i)=>{if(!v.enc&&(v.h||0)<=1080)j=i});if(j>=0&&vs[j].h>=480)k=j}return k}
 async function openPlayer(url,title,fresh,at){
  const tk=++P.tk;pl.classList.add("on");P.url=url;if(title)P.title=title;$("#ptl").textContent=P.title;
- pv.pause();pa.pause();pv.removeAttribute("src");pv.load();spin(true);mq.classList.remove("on");wake();
+ killHls();P.sw=0;unfreeze();pv.pause();pa.pause();pv.removeAttribute("src");pv.load();spin(true);mq.classList.remove("on");wake();
  let W;
  try{W=await J("/api/watch",{url,cookies_file:S.cookie,fresh:!!fresh,caps:caps().join(",")})}
  catch(e){if(tk!==P.tk)return;closePlayer();toast(e.message.slice(0,100));return}
@@ -578,15 +606,63 @@ async function openPlayer(url,title,fresh,at){
  P.W=W;P.sep=!!(W.sep&&W.audios&&W.audios.length);P.ai=0;P.alt=0;P.q=pickQ2(W.videos);P.cc=-1;P.cues=[];clearCues();$("#pcc").classList.remove("on");
  if(W.title){P.title=W.title;$("#ptl").textContent=W.title}
  vol();load(at||0,true);clearInterval(P.iv);P.iv=setInterval(tick,250)}
-function load(at,go){
- const W=P.W,q=W.videos[P.q],srcs=[q.url,...(q.alts||[]).map(a=>a.url)],src=srcs[Math.min(P.alt,srcs.length-1)];
- P.sep=!!(W.sep&&W.audios&&W.audios[P.ai]);spin(true);
- pv.src=src;if(q.audioOnly&&W.thumbnail)pv.poster=W.thumbnail;else pv.removeAttribute("poster");
- if(P.sep){pa.src=W.audios[P.ai].url;pa.load()}else{pa.pause();pa.removeAttribute("src");pa.load()}
+/* HLS (.m3u8): the phone's WebView cannot fetch it with the site's headers, so hls.js plays it through the app's /hls/ proxy */
+let hlsP=null;
+function needHls(){if(window.Hls)return Promise.resolve(true);if(hlsP)return hlsP;
+ hlsP=new Promise(res=>{const base=location.pathname.replace(/[^/]*$/,""),tryLoad=(src,next)=>{const e=document.createElement("script");e.src=src;e.onload=()=>res(!!window.Hls);e.onerror=()=>{e.remove();next?next():res(false)};document.head.appendChild(e)};tryLoad(base+"hls.min.js",()=>tryLoad("/assets/www/hls.min.js"))});
+ return hlsP.then(ok=>{if(!ok)hlsP=null;return ok})}
+const isHlsUrl=u=>/\/hls\/p\?/.test(u||"")||/\.m3u8(\?|$)/i.test(u||"");
+function killHls(){for(const k of["hv","ha"])if(P[k]){try{P[k].destroy()}catch(_){}P[k]=null}}
+async function setSrc(el,src,key,lt,onFatal){
+ if(P[key]){try{P[key].destroy()}catch(_){}P[key]=null}
+ if(!isHlsUrl(src)){el.src=src;return}
+ const ok=await needHls();if(lt!==P.lt)return;
+ if(ok&&Hls.isSupported()){const h=new Hls({enableWorker:false,maxBufferLength:40,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:3});P[key]=h;let nr=0,mr=0;
+  h.on(Hls.Events.ERROR,(e,d)=>{if(!d.fatal||lt!==P.lt)return;
+   if(d.type===Hls.ErrorTypes.NETWORK_ERROR&&nr++<2){h.startLoad();return}
+   if(d.type===Hls.ErrorTypes.MEDIA_ERROR&&mr++<2){h.recoverMediaError();return}
+   onFatal("stream ("+(d.details||d.type)+")")});
+  h.loadSource(src);h.attachMedia(el);return}
+ if(el.canPlayType("application/vnd.apple.mpegurl")){el.src=src;return}
+ onFatal("this phone cannot play HLS streams")}
+function freeze(){try{if(!pv.videoWidth||pv.readyState<2)return false;const c=$("#pfz");c.width=pv.videoWidth;c.height=pv.videoHeight;c.getContext("2d").drawImage(pv,0,0);c.classList.add("on");return true}catch(_){return false}}
+function unfreeze(){$("#pfz").classList.remove("on")}
+/* what: undefined = everything, "q" = quality changed (the sound keeps playing, the last picture stays on screen, position is kept), "a" = audio track changed (video untouched) */
+function load(at,go,what){
+ const W=P.W,q=W.videos[P.q],alts=q.alts||[],a=P.alt>0?alts[Math.min(P.alt,alts.length)-1]:null,src=a?a.url:q.url;
+ const wasSep=P.sep;P.sep=!!(W.sep&&W.audios&&W.audios[P.ai]&&!(a&&a.muxed));
+ if(what==="a"&&wasSep&&P.sep){
+  setSrc(pa,W.audios[P.ai].url,"ha",P.lt,audioFail);P.lastAi=P.ai;
+  pa.addEventListener("loadedmetadata",()=>{try{pa.currentTime=pv.currentTime}catch(_){}if(!pv.paused)pa.play().catch(()=>{})},{once:true});menu();return}
+ const lt=++P.lt,keepA=what==="q"&&wasSep&&P.sep&&P.lastAi===P.ai&&!!pa.getAttribute("src")&&!pv.paused;
+ let fr=false;if(what==="q")fr=freeze();
+ P.sw=(keepA||fr)?1:0;if(!fr)spin(true);else spin(false);
+ const t0=keepA?pa.currentTime:at;
+ setSrc(pv,src,"hv",lt,playFail);
+ if(q.audioOnly&&W.thumbnail)pv.poster=W.thumbnail;else pv.removeAttribute("poster");
+ if(!keepA){
+  if(P.sep){setSrc(pa,W.audios[P.ai].url,"ha",lt,audioFail);P.lastAi=P.ai}else{if(P.ha){try{P.ha.destroy()}catch(_){}P.ha=null}pa.pause();pa.removeAttribute("src");pa.load();P.lastAi=-1}}
  pv.defaultPlaybackRate=pv.playbackRate=P.spd;
- if(at>0)pv.addEventListener("loadedmetadata",()=>{try{pv.currentTime=at}catch(_){}},{once:true});
- if(go)pv.addEventListener("canplay",()=>play(),{once:true});
+ if(t0>0)pv.addEventListener("loadedmetadata",()=>{if(lt!==P.lt)return;try{pv.currentTime=keepA?pa.currentTime:t0}catch(_){}},{once:true});
+ if(go)pv.addEventListener("canplay",()=>{if(lt===P.lt)play()},{once:true});
+ const done=()=>{if(lt!==P.lt)return;P.sw=0;unfreeze();spin(false);asy()};
+ pv.addEventListener("playing",done,{once:true});pv.addEventListener("seeked",()=>{if(!go)done()},{once:true});setTimeout(done,6000);
  $("#pq").textContent=q.label;menu()}
+/* when something fails: another way to play the same quality -> refresh the links once -> a lower quality -> say WHY */
+async function playFail(reason){
+ if(!isOn()||!P.W)return;
+ const q=P.W.videos[P.q],n=q&&q.alts?q.alts.length:0;
+ if(P.alt<n){P.alt++;toast("Trying another way to play\u2026");load(abs(),true);return}
+ if(!P.retried){P.retried=true;toast("Stream hiccup \u2014 refreshing\u2026");openPlayer(P.url,P.title,true,abs());return}
+ if(P.drops<3&&P.q>0){P.drops++;P.q--;P.alt=0;P.wantH=P.W.videos[P.q].h||0;toast("Switching to "+P.W.videos[P.q].label+"\u2026");load(abs(),true);return}
+ let why=reason||"";try{const L=await api("/api/streamlog");if(L&&L.length)why=String(L[L.length-1]).replace(/^\d\d:\d\d:\d\d /,"").slice(0,70)}catch(_){}
+ toast("Playback failed ("+(why||"unknown")+") \u2014 use Download");spin(false)}
+function audioFail(){
+ if(!isOn()||!P.W||!P.sep)return;
+ const q=P.W.videos[P.q],alts=q.alts||[],mi=alts.findIndex(a=>a.muxed);
+ if(mi>=0&&P.alt!==mi+1){P.alt=mi+1;toast("Audio failed \u2014 using a single file with sound");load(abs(),true);return}
+ if(P.W.audios.length>P.ai+1){P.ai++;toast("Trying another audio track\u2026");load(abs(),true);return}
+ toast("Audio track failed \u2014 playing without sound")}
 function seek(t){const d=pdur();pv.currentTime=Math.max(0,d?Math.min(d-.5,t):t)}
 const ttk=pv.addTextTrack("captions","Captions","und");ttk.mode="disabled";
 function clearCues(){while(ttk.cues&&ttk.cues.length)ttk.removeCue(ttk.cues[0])}
@@ -624,7 +700,7 @@ mq.onclick=e=>{
  if(k==="c"){mq.classList.remove("on");setCC(+i);return}
  if(k==="f"){mq.classList.remove("on");$("#psf").click();return}
  if(k==="v"){P.q=+i;P.wantH=P.W.videos[+i].h||0;P.alt=0}else if(k==="a")P.ai=+i;
- mq.classList.remove("on");load(abs(),!pv.paused)};
+ mq.classList.remove("on");load(abs(),!pv.paused,k==="v"?"q":"a")};
 pv.addEventListener("play",()=>{pbox.classList.remove("paused");$("#ppl").textContent="\u275a\u275a"});
 pv.addEventListener("pause",()=>{pbox.classList.add("paused");$("#ppl").textContent="\u25b6"});
 pv.addEventListener("waiting",()=>spin(true));
@@ -632,10 +708,8 @@ pv.addEventListener("playing",()=>spin(false));
 pv.addEventListener("canplay",()=>spin(false));
 pv.addEventListener("error",()=>{
  if(!isOn()||!pv.getAttribute("src")||!P.W)return;
- const q=P.W.videos[P.q],n=q&&q.alts?q.alts.length:0;
- if(P.alt<n){P.alt++;toast("Trying another way to play\u2026");load(abs(),true);return}
- if(!P.retried){P.retried=true;toast("Stream hiccup \u2014 refreshing\u2026");openPlayer(P.url,P.title,true,abs())}
- else{toast("Playback failed \u2014 use Download instead");spin(false)}});
+ const c=pv.error?pv.error.code:0;playFail(c===3?"decode error":c===4?"format not supported":"network error")});
+pa.addEventListener("error",()=>{if(pa.getAttribute("src"))audioFail()});
 function tick(){
  if(!isOn())return;
  const d=pdur(),t=abs();
@@ -646,7 +720,7 @@ function tick(){
  if(P.sep&&!pv.paused)asy()}
 function closePlayer(){
  P.tk++;clearInterval(P.iv);clearTimeout(P.hide);pl.classList.remove("on");
- pv.pause();pa.pause();pv.removeAttribute("src");pv.load();pa.removeAttribute("src");pa.load();P.W=null;P.sep=false;mq.classList.remove("on")}
+ P.lt++;killHls();pv.pause();pa.pause();pv.removeAttribute("src");pv.load();pa.removeAttribute("src");pa.load();P.W=null;P.sep=false;mq.classList.remove("on")}
 const sk=$("#pseek");let sd=false,sf=0;
 const sfrac=e=>{const r=sk.getBoundingClientRect();return Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))};
 sk.addEventListener("pointerdown",e=>{sd=true;sk.setPointerCapture(e.pointerId);sf=sfrac(e);$("#pfill").style.width=sf*100+"%"});
@@ -672,7 +746,7 @@ document.addEventListener("keydown",e=>{
  else if(k==="Escape")closePlayer();
  else h=false;
  if(h){e.preventDefault();e.stopPropagation();wake()}},true);
-function watch(v,ft){const u=(v&&v.url)||(S.probe&&S.probe.urls[0]);if(!u){toast("nothing to play");return}P.retried=false;P.wantH=0;openPlayer(u,(v&&v.title)||ft||"",false,0)}
+function watch(v,ft){const u=(v&&v.url)||(S.probe&&S.probe.urls[0]);if(!u){toast("nothing to play");return}P.retried=false;P.drops=0;P.wantH=0;openPlayer(u,(v&&v.title)||ft||"",false,0)}
 $("#watch").onclick=()=>{const p=S.probe;if(!p)return;const ix=selIdx();watch(p.videos[ix[0]!=null?ix[0]:0]||p.videos[0],p.title)};
 
 /* ===== add a download: it goes to the dock, you stay free to paste the next link ===== */
@@ -704,13 +778,22 @@ function bestAud(v,vf){const a=(v.fm||[]).filter(f=>nn(f.vc)&&!nn(f.ac));if(!a.l
  if(vf==="mp4"){const m=a.filter(f=>f.ext==="m4a"||/^mp4a/.test(f.ac));if(m.length)pool=m}else if(vf==="webm"){const w=a.filter(f=>f.ext==="webm");if(w.length)pool=w}
  return pool.slice().sort((x,y)=>(y.abr||y.tbr||0)-(x.abr||x.tbr||0))[0]}
 /* the exact video(+audio) streams that will be downloaded for a quality; sizes come from these same streams */
-function pickQ(v,res,vf){const vs=(v.fm||[]).filter(f=>f.h&&!nn(f.vc));if(!vs.length)return null;
+function pickQ(v,res,vf){let vs=(v.fm||[]).filter(f=>f.h&&!nn(f.vc));const d=v.duration;
+ if(!vs.length){/* the site gives no height at all: take the biggest video stream */
+  const u=(v.fm||[]).filter(f=>!nn(f.vc));if(!u.length)return null;
+  const vid=u.slice().sort((x,y)=>((szOf(y,d)||y.tbr||0)-(szOf(x,d)||x.tbr||0)))[0],vs1=szOf(vid,d),aud=nn(vid.ac)?bestAud(v,vf):null,as1=aud?szOf(aud,d):0;
+  return{h:0,fps:0,vid,aud,vs:vs1,as:as1,size:vs1?vs1+as1:0,ap:!!(vid.ap||(aud&&aud.ap))}}
  const hs=[...new Set(vs.map(f=>f.h))].sort((a,b)=>a-b),h=!res?hs[hs.length-1]:(hs.filter(x=>x<=res).pop()||hs[0]);
- const pe=f=>vf==="mp4"?(f.ext==="mp4"?2:f.ext==="webm"?0:1):vf==="webm"?(f.ext==="webm"?2:0):1,d=v.duration;
+ const pe=f=>vf==="mp4"?(f.ext==="mp4"?2:f.ext==="webm"?0:1):vf==="webm"?(f.ext==="webm"?2:0):1;
  const c=vs.filter(f=>f.h===h).sort((x,y)=>(pe(y)-pe(x))||((y.fps||0)-(x.fps||0))||((szOf(y,d)||y.tbr||0)-(szOf(x,d)||x.tbr||0)));
  const vid=c[0],aud=nn(vid.ac)?bestAud(v,vf):null,vs1=szOf(vid,d),as1=aud?szOf(aud,d):0;
  return{h,fps:vid.fps||0,vid,aud,vs:vs1,as:as1,size:vs1?vs1+as1:0,ap:!!(vid.ap||(aud&&aud.ap))}}
-function fidOf(v){if(S.media==="audio"){const a=bestAud(v,"any");return a?a.id:""}const q=pickQ(v,S.res,S.vf||"mp4");return q?(q.aud?q.vid.id+"+"+q.aud.id:q.vid.id):""}
+/* a format id goes into yt-dlp's -f selector: ids with ( ) [ ] spaces , / would break the WHOLE selector ("unmatched format"), so only plain, unique ids are sent;
+   otherwise "" is sent and the engine uses its quality selector instead */
+const SAFE_ID=/^[A-Za-z0-9_.=\-]+$/;
+function okId(v,id){return SAFE_ID.test(id)&&(v.fm||[]).filter(f=>f.id===id).length===1}
+function fidOf(v){if(S.media==="audio"){const a=bestAud(v,"any");return a&&okId(v,a.id)?a.id:""}
+ const q=pickQ(v,S.res,S.vf||"mp4");if(!q)return"";const ids=q.aud?[q.vid.id,q.aud.id]:[q.vid.id];return ids.every(i=>okId(v,i))?ids.join("+"):""}
 function audSize(v){const d=v.duration,af=S.af||"mp3";
  if(af==="best"){const a=bestAud(v,"any"),z=a?szOf(a,d):0;if(z)return{z,e:!a.sz}}
  if(!d)return{z:0,e:true};if(af==="wav")return{z:Math.round(d*176400),e:true};if(af==="flac")return{z:Math.round(d*105840),e:true};
@@ -721,14 +804,14 @@ function total(res,media){let sum=0,unk=0,est=false;for(const i of selIdx()){con
   if(z){sum+=z;if(e)est=true}else unk++}return{sum,unk,est}}
 function updateSizes(){if(!S.probe)return;const n=selIdx().length,vf=S.vf||"mp4",sel=selIdx();
  $$("#chips .ch").forEach(c=>{const r=+c.dataset.r,t=total(r,"video");c.querySelector("small").textContent=t.sum?(t.est?"~":"")+fb(t.sum):"—";
-  if(!r){const f=sel.map(i=>pickQ(S.probe.videos[i],0,vf)).filter(Boolean)[0];c.querySelector("b").textContent=f?"Best · "+f.h+"p"+(f.fps>30?f.fps:""):"Best"}});
+  if(!r){const f=sel.map(i=>pickQ(S.probe.videos[i],0,vf)).filter(Boolean)[0];c.querySelector("b").textContent=f&&f.h?"Best · "+f.h+"p"+(f.fps>30?f.fps:""):"Best"}});
  $$("#aqual .ch").forEach(c=>{const k=+c.dataset.aq;let sum=0;for(const i of sel){const d=S.probe.videos[i].duration;if(d)sum+=d*k*125}c.querySelector("small").textContent=sum?"~"+fb(sum):"—"});
  const tv=total(S.res,"video"),ta=total(0,"audio"),t=S.media==="audio"?ta:tv;
  $("#tV").textContent=(vf==="best"?"ORIGINAL":vf.toUpperCase())+" · "+(tv.sum?(tv.est?"~":"")+fb(tv.sum):"size n/a");
  $("#tA").textContent=(S.af==="best"?"ORIGINAL":(S.af||"mp3").toUpperCase())+" · "+(ta.sum?(ta.est?"~":"")+fb(ta.sum):"size n/a");
  let qi="";if(n){const v=S.probe.videos[sel[0]];
   if(S.media==="audio"){const a=bestAud(v,"any");qi=a?`source audio: ${a.ext} ${Math.round(a.abr||a.tbr||0)} kbps${a.sz?" · "+fb(a.sz):""} → ${S.af==="best"?"kept as it is":(S.af||"mp3")+" "+(+S.aq||192)+" kbps"}`:""}
-  else{const q=pickQ(v,S.res,vf);if(q){const au=q.aud;qi=`${q.h}p${q.fps>30?q.fps:""} · ${(q.vid.vc||q.vid.ext||"").split(".")[0]} · video ${fb(q.vs)}${au?` + audio ${au.ext} ${Math.round(au.abr||au.tbr||0)} kbps ${fb(q.as)}`:" (audio included)"} = ${q.size?(q.ap?"≈ ":"")+fb(q.size):"size n/a"}`}}}
+  else{const q=pickQ(v,S.res,vf);if(q){const au=q.aud;qi=`${q.h?q.h+"p":"video"}${q.fps>30?q.fps:""} · ${(q.vid.vc||q.vid.ext||"").split(".")[0]} · video ${fb(q.vs)}${au?` + audio ${au.ext} ${Math.round(au.abr||au.tbr||0)} kbps ${fb(q.as)}`:" (audio included)"} = ${q.size?(q.ap?"≈ ":"")+fb(q.size):"size n/a"}`}}}
  $("#qinfo").textContent=qi+(qi&&n>1?` · shown for the first of ${n}`:"");
  $("#usage").innerHTML=n?`<b class="grad">${t.sum?(t.est?"≈ ":"")+fb(t.sum):"size unknown"}</b>of data<span> · ${n} ${n>1?"files":"file"} · ${S.media==="video"?(S.res?S.res+"p":"best quality"):(S.af==="best"?"original audio":(S.af||"mp3")+" "+(+S.aq||192)+"k")}${t.unk?" · "+t.unk+" unknown":""}</span>`:"nothing selected";
  $("#lsz").textContent=n&&t.sum?(t.est?"≈ ":"")+fb(t.sum)+" · "+(S.media==="video"?"video":"audio"):n?"size unknown":"pick something"}

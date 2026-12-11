@@ -15,7 +15,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="5D Downloader"
         android:theme="@style/Theme.App"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
@@ -34,6 +34,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- built-in browser: detects videos on the page, Download button + quality list, takes over file downloads -->
+        <activity
+            android:name=".BrowserActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- lets Open / Share work for files saved the old way on Android 7-9 -->
         <provider

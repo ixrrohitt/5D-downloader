@@ -20,8 +20,10 @@ import time
 import traceback
 import uuid
 import zipfile
+from html import unescape as _html_unescape
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urljoin, urlparse
+from urllib.request import Request, urlopen
 
 
 def _auto_install(pkgs: list[str]) -> None:
@@ -109,6 +111,146 @@ JOBS_LOCK = threading.Lock()
 MAX_LOG_LINES = 250
 AUDIO_EXT = {".mp3", ".m4a", ".opus", ".wav"}
 
+_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+       "Chrome/124.0 Safari/537.36")
+_YT_RE = re.compile(r"(?i)youtube\.com|youtu\.be|youtube-nocookie\.com")
+# media found by the page scan -> the page that referenced it (many CDNs refuse files without that Referer)
+REFERERS: dict[str, str] = {}
+
+
+def _is_yt(url: str) -> bool:
+    return bool(_YT_RE.search(url or ""))
+
+
+def _origin(u: str) -> str:
+    p = urlparse(u)
+    return f"{p.scheme}://{p.netloc}" if p.scheme and p.netloc else ""
+
+
+def _headers_for(url: str) -> dict:
+    ref = REFERERS.get(url)
+    return {"Referer": ref, "Origin": _origin(ref)} if ref else {}
+
+
+def _video_selector(chosen: int) -> str:
+    """Quality-limited first, then ever looser, so a site with odd/unknown formats never ends in
+    'Requested format is not available' as long as it has *something* downloadable."""
+    h = f"[height<={chosen}]" if chosen else ""
+    return (f"bv*[ext=mp4]{h}+ba[ext=m4a]/bv*{h}+ba/b[ext=mp4]{h}/b{h}/"
+            "bv*+ba/b/bv*/ba")
+
+
+# ---------------- page scan (sites yt-dlp has no extractor for: HLS / DASH / files hidden in scripts or iframes) ----------------
+_JUNK_URL = re.compile(r"(?i)doubleclick|googlesyndication|adservice|adserver|/ads?/|[?&/]ad[_-]?(?:id|tag|break)|"
+                       r"analytics|tracking|pixel|beacon|favicon|sprite|logo|\.(?:gif|svg|css|js)(?:\?|$)")
+_JUNK_FRAME = re.compile(r"(?i)doubleclick|googletagmanager|googlesyndication|facebook\.com/(?:plugins|tr)|"
+                         r"disqus|twitter\.com/widgets|recaptcha|about:blank|^javascript:|^data:")
+_ABS_MEDIA = re.compile(r"""https?:(?:\\?/){2}[^\s"'<>)]+?\.(m3u8|mpd|mp4|m4v|webm|mov|mp3|m4a|ogg|opus|wav|flac)(?:\?[^\s"'<>)]*)?""", re.I)
+_REL_MEDIA = re.compile(r"""["'`]((?!https?:|data:|javascript:)[^"'`\s<>]+?\.(m3u8|mpd|mp4|m4v|webm|mov))(\?[^"'`\s<>]*)?["'`]""", re.I)
+_IFRAME = re.compile(r"""<iframe\b[^>]*?\b(?:src|data-src)\s*=\s*["']([^"']+)["']""", re.I)
+_VIDEO_TAG = re.compile(r"""<(?:video|source)\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""", re.I)
+_META = re.compile(r"<meta\b[^>]*>", re.I)
+
+
+def _unesc(t: str) -> str:
+    for _ in range(4):
+        t = (t.replace('\\"', '"').replace("\\/", "/").replace("\\u0026", "&")
+              .replace("\\u003d", "=").replace("\\u002F", "/").replace("\\\\", "\\"))
+    return _html_unescape(t)
+
+
+def _kind(u: str) -> str:
+    e = urlparse(u).path.lower().rsplit(".", 1)[-1]
+    return "manifest" if e in ("m3u8", "mpd") else "file"
+
+
+def _scan_html(html: str, base: str) -> dict:
+    """Pure function: finds stream manifests, media files and iframes in a page's source."""
+    html = _unesc(html)
+    found: list[str] = []
+
+    def add(u: str) -> None:
+        try:
+            u = urljoin(base, u.strip())
+        except Exception:
+            return
+        if u.startswith("http") and not _JUNK_URL.search(u) and u not in found:
+            found.append(u)
+
+    for tag in _META.findall(html):
+        m = re.search(r"""(?:property|name)\s*=\s*["'](og:video(?::url|:secure_url)?|twitter:player:stream)["']""", tag, re.I)
+        c = re.search(r"""content\s*=\s*["']([^"']*)["']""", tag, re.I)
+        if m and c and re.search(r"\.(m3u8|mpd|mp4|m4v|webm|mov)(\?|$)", c.group(1), re.I):
+            add(c.group(1))
+    for m in _VIDEO_TAG.finditer(html):
+        add(m.group(1))
+    for m in _ABS_MEDIA.finditer(html):
+        add(m.group(0).replace("\\/", "/"))
+    for m in _REL_MEDIA.finditer(html):
+        add(m.group(1) + (m.group(3) if m.lastindex and m.lastindex >= 3 and m.group(3) else ""))
+    # protocol-relative URLs  //cdn.example.com/a.m3u8
+    for m in re.finditer(r"""["'](//[^"'\s<>]+?\.(?:m3u8|mpd|mp4|webm)(?:\?[^"'\s<>]*)?)["']""", html, re.I):
+        add(m.group(1))
+    seen, uniq = set(), []
+    for u in found:
+        k = u.split("?")[0]
+        if k not in seen:
+            seen.add(k)
+            uniq.append(u)
+    manifests = [u for u in uniq if _kind(u) == "manifest"]
+    files = [u for u in uniq if _kind(u) == "file"]
+    t = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+    og = re.search(r"""property\s*=\s*["']og:title["'][^>]*content\s*=\s*["']([^"']*)["']""", html, re.I)
+    title = (og.group(1) if og else (t.group(1) if t else "")).strip()
+    th = re.search(r"""(?:property|name)\s*=\s*["'](?:og:image|twitter:image)["'][^>]*content\s*=\s*["']([^"']*)["']""", html, re.I)
+    frames = []
+    for m in _IFRAME.finditer(html):
+        try:
+            f = urljoin(base, m.group(1).strip())
+        except Exception:
+            continue
+        if f.startswith("http") and not _JUNK_FRAME.search(f) and f not in frames:
+            frames.append(f)
+    return {"manifests": manifests, "files": files, "frames": frames,
+            "title": re.sub(r"\s+", " ", title)[:120],
+            "thumb": urljoin(base, th.group(1)) if th else None}
+
+
+def _fetch_text(url: str, referer: str | None = None, limit: int = 3_000_000) -> tuple[str, str]:
+    hdr = {"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9",
+           "Accept": "text/html,application/xhtml+xml,application/json,*/*;q=0.8"}
+    if referer:
+        hdr["Referer"] = referer
+    with urlopen(Request(url, headers=hdr), timeout=20) as r:
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        return r.read(limit).decode("utf-8", "replace"), ctype
+
+
+def _scan_page(url: str, depth: int = 0) -> dict:
+    """Downloads the page (and, one level deep, its iframes) and returns what _scan_html finds."""
+    html, ctype = _fetch_text(url)
+    if ctype.startswith(("video/", "audio/")) or ctype.endswith(("mpegurl", "dash+xml")):
+        return {"manifests": [url] if "mpegurl" in ctype or "dash" in ctype else [],
+                "files": [] if "mpegurl" in ctype or "dash" in ctype else [url],
+                "frames": [], "title": "", "thumb": None, "page": url}
+    res = _scan_html(html, url)
+    res["page"] = url
+    if depth == 0 and not res["manifests"] and not res["files"]:
+        for f in res["frames"][:3]:
+            try:
+                sub = _scan_page(f, depth + 1)
+            except Exception:
+                continue
+            for k in ("manifests", "files"):
+                for u in sub[k]:
+                    if u not in res[k]:
+                        res[k].append(u)
+                        REFERERS.setdefault(u, f)      # the iframe is what the CDN expects as Referer
+            if not res["title"]:
+                res["title"] = sub["title"]
+            res["thumb"] = res["thumb"] or sub["thumb"]
+    return res
+
 
 # ---------------- helpers ----------------
 def _list_downloaded_files() -> list[dict]:
@@ -184,23 +326,35 @@ class YtdlpJobLogger:
         _job_log(self.job_id, msg, "error")
 
 
-def _friendly_error(error: Exception) -> str:
+def _friendly_error(error: Exception, url: str = "") -> str:
     msg = str(error)
+    low = msg.lower()
+    yt = _is_yt(url) or (not url and ("youtube" in low))
     missing = []
     if not _HAS_EJS:
         missing.append("pip install -U yt-dlp-ejs")
     if not _HAS_DENO:
         missing.append("install deno or node")
     hint = ("\nMissing: " + "; ".join(missing)) if missing else ""
-    if any(k in msg for k in ("n challenge", "JavaScript runtime", "challenge solver",
-                              "Requested format is not available", "Only images are available")):
+    if yt and any(k in msg for k in ("n challenge", "JavaScript runtime", "challenge solver",
+                                     "Requested format is not available", "Only images are available")):
         return "YouTube's bot-check solver failed. Install yt-dlp-ejs + deno/node, upgrade yt-dlp, retry." + hint
-    if "Sign in to confirm" in msg or "not a bot" in msg:
+    if yt and ("Sign in to confirm" in msg or "not a bot" in msg):
         return "YouTube wants verification. Upload a fresh cookies.txt and make sure the JS solver is installed." + hint
+    if "no video formats found" in low:
+        return ("No downloadable video was found on this page. The site probably loads its player with JavaScript or needs a "
+                "login: open the page, copy the direct video / .m3u8 link (or upload cookies.txt) and try again.")
+    if "unsupported url" in low:
+        return ("This link isn't a video page the app understands, and the page scan found no video or stream in it. "
+                "Paste the direct post/video link (not a profile or search page).")
+    if "requested format is not available" in low:
+        return "This site has no format matching that choice. Pick 'Best' / another quality and try again."
+    if "drm" in low:
+        return "This video is DRM-protected and cannot be downloaded."
     if "429" in msg or "Too Many Requests" in msg:
-        return "Rate-limited by YouTube. Wait a few minutes or use fresh cookies."
+        return "Rate-limited by the site. Wait a few minutes or use fresh cookies."
     if "HTTP Error 403" in msg:
-        return "YouTube blocked this request. Refresh cookies.txt and retry."
+        return "The site blocked this request (HTTP 403). Refresh cookies.txt and retry."
     if "HTTP Error 404" in msg:
         return "Video not found or private."
     return msg or "Something went wrong."
@@ -251,14 +405,19 @@ def _entry(info: dict, url: str = "") -> dict:
             "audio": int(dur * 24000) if dur else None}  # mp3 192 kbps ~ 24 KB/s
 
 
-def probe_url(url: str, cookies_file: str | None, limit: int = 200, job_id: str | None = None) -> dict:
+def probe_url(url: str, cookies_file: str | None, limit: int = 200, job_id: str | None = None,
+              only_generic: bool = False) -> dict:
     opts = {"quiet": True, "skip_download": True, "extract_flat": "in_playlist",
             "socket_timeout": 20, "retries": 3, "extractor_retries": 3, "ignoreerrors": False}
     if cookies_file:
         opts["cookiefile"] = cookies_file
+    if _headers_for(url):
+        opts["http_headers"] = _headers_for(url)
+    if only_generic:
+        opts["allowed_extractors"] = ["generic"]
     if job_id:
         opts["logger"] = YtdlpJobLogger(job_id)
-        _job_log(job_id, "Connecting to YouTube and reading metadata…")
+        _job_log(job_id, "Reading metadata…")
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
 
@@ -282,6 +441,53 @@ def probe_url(url: str, cookies_file: str | None, limit: int = 200, job_id: str 
     return {"title": title, "is_playlist": is_playlist, "videos": videos, "resolutions": res}
 
 
+def probe_any(url: str, cookies_file: str | None, job_id: str | None = None, limit: int = 200) -> dict:
+    """yt-dlp first; if it cannot read the link: generic extractor only, then a scan of the page
+    (HLS / DASH / mp4 hidden in scripts, og:video, <video>, one level of iframes)."""
+    def log(m, lvl="info"):
+        if job_id:
+            _job_log(job_id, m, lvl)
+    try:
+        return probe_url(url, cookies_file, limit, job_id)
+    except Exception as first:
+        if _is_yt(url) or not url.startswith("http"):
+            raise
+        log(f"yt-dlp: {_friendly_error(first, url)[:120]} — trying other methods…", "warn")
+        msg = str(first)
+        if "[generic]" not in msg and "Unsupported URL" not in msg:
+            try:
+                return probe_url(url, cookies_file, limit, job_id, only_generic=True)
+            except Exception:
+                pass
+        try:
+            scan = _scan_page(url)
+        except Exception as e:
+            log(f"Page scan failed: {str(e)[:100]}", "warn")
+            raise first
+        for u in scan["manifests"] + scan["files"]:
+            REFERERS.setdefault(u, url)
+        videos = []
+        for u in scan["manifests"][:3]:
+            try:
+                info = probe_url(u, cookies_file, 1, job_id)
+                v = info["videos"][0]
+                v["title"] = scan["title"] or v["title"]
+                v["thumbnail"] = v.get("thumbnail") or scan["thumb"]
+                videos.append(v)
+                break                       # the first readable manifest is the page's main video
+            except Exception as e:
+                log(f"Stream {u[:60]} could not be read: {str(e)[:80]}", "warn")
+        if not videos:
+            for i, u in enumerate(scan["files"][:10]):
+                videos.append({"title": (scan["title"] or u.rsplit("/", 1)[-1]) + (f" ({i + 1})" if len(scan["files"]) > 1 else ""),
+                               "url": u, "duration": None, "thumbnail": scan["thumb"], "sizes": {}, "est": False, "audio": None})
+        if not videos:
+            raise first
+        log(f"Found {len(videos)} video(s) by page scan.", "ok")
+        res = sorted({int(h) for v in videos for h in v["sizes"]}) or _DEF_RES
+        return {"title": scan["title"] or videos[0]["title"], "is_playlist": False, "videos": videos, "resolutions": res}
+
+
 def _probe_many(urls: list, cookies_file: str | None, job_id: str) -> dict:
     """Read several links in parallel so we can show real sizes for each."""
     from concurrent.futures import ThreadPoolExecutor
@@ -293,11 +499,16 @@ def _probe_many(urls: list, cookies_file: str | None, job_id: str) -> dict:
                     "retries": 2, "extractor_retries": 2, "logger": YtdlpJobLogger(job_id)}
             if cookies_file:
                 opts["cookiefile"] = cookies_file
+            if _headers_for(u):
+                opts["http_headers"] = _headers_for(u)
             with YoutubeDL(opts) as ydl:
                 e = _entry(ydl.extract_info(u, download=False), u)
         except Exception as ex:
-            _job_log(job_id, f"Could not read {u[:60]}: {str(ex)[:80]}", "warn")
-            e = {"title": u, "url": u, "duration": None, "thumbnail": None, "sizes": {}, "est": False, "audio": None}
+            try:                      # same fallbacks as a single link (generic extractor, page scan)
+                e = probe_any(u, cookies_file, job_id, 1)["videos"][0]
+            except Exception:
+                _job_log(job_id, f"Could not read {u[:60]}: {_friendly_error(ex, u)[:90]}", "warn")
+                e = {"title": u, "url": u, "duration": None, "thumbnail": None, "sizes": {}, "est": False, "audio": None}
         count[0] += 1
         _job_update(job_id, progress=25 + int(70 * count[0] / len(urls)), stage=f"Reading {count[0]}/{len(urls)}")
         _job_log(job_id, f"Read {count[0]}/{len(urls)}: {e['title'][:60]}", "ok")
@@ -327,14 +538,14 @@ def run_probe(job_id: str) -> None:
         else:
             playlist = _is_playlist_url(urls[0])
             _job_update(job_id, progress=40, stage="Reading playlist" if playlist else "Reading video")
-            info = probe_url(urls[0], cookies_file, job_id=job_id)
+            info = probe_any(urls[0], cookies_file, job_id=job_id)
             info["mode"] = "playlist" if playlist else "single"
             info["urls"] = urls
         _job_update(job_id, status="probe_done", stage="Ready", progress=100, probe=info)
         _job_log(job_id, "Fetch complete.", "ok")
     except Exception as e:
         traceback.print_exc()
-        m = _friendly_error(e)
+        m = _friendly_error(e, url_text)
         _job_update(job_id, status="error", stage="Fetch failed", error=m, progress=100)
         _job_log(job_id, m, "error")
 
@@ -421,8 +632,7 @@ def run_download(job_id: str) -> None:
         if media == "audio":
             fmt = "bestaudio/best"
         else:
-            h = f"[height<={chosen}]" if chosen else ""
-            fmt = f"bv*[ext=mp4]{h}+ba[ext=m4a]/bv*{h}+ba/b{h}/b"
+            fmt = _video_selector(chosen)
         _job_log(job_id, f"Mode: {mode} · {media} · format: {fmt}")
 
         outtmpl = str(out_dir / ("%(playlist_index)s - %(title)s.%(ext)s" if mode == "playlist"
@@ -437,6 +647,9 @@ def run_download(job_id: str) -> None:
         }
         if cookies:
             opts["cookiefile"] = cookies
+        hdrs = next((_headers_for(t) for t in job["urls"] if _headers_for(t)), {})
+        if hdrs:
+            opts["http_headers"] = hdrs     # files found by the page scan need the page as Referer
         if _FFMPEG:
             opts["ffmpeg_location"] = _FFMPEG
         else:
@@ -471,11 +684,27 @@ def run_download(job_id: str) -> None:
             _job_log(job_id, "aria2c detected: turbo mode for multi-file job.")
 
         _job_update(job_id, stage="Downloading", total_items=planned)
+        def _count_files() -> int:
+            return sum(1 for r, _, fs in os.walk(out_dir) for f in fs if not f.endswith((".part", ".ytdl")))
+
         with YoutubeDL(opts) as ydl:
             ydl.download(targets)
         with JOBS_LOCK:
             if JOBS[job_id].get("cancel"):
                 raise _Cancel("Cancelled by user")
+        if _count_files() == 0 and media != "audio":
+            # nothing came out (ignoreerrors hides failures): retry once with the loosest selector
+            _job_log(job_id, "No file produced; retrying with a relaxed format selector…", "warn")
+            opts["format"] = "bv*+ba/b/bv*/ba"
+            with YoutubeDL(opts) as ydl:
+                ydl.download(targets)
+            with JOBS_LOCK:
+                if JOBS[job_id].get("cancel"):
+                    raise _Cancel("Cancelled by user")
+        if _count_files() == 0:
+            with JOBS_LOCK:
+                errs = [l["message"] for l in JOBS[job_id].get("log", []) if l["level"] == "error"]
+            raise RuntimeError(errs[-1].removeprefix("ERROR: ") if errs else "No file was produced — see the log.")
 
         _fix_unmerged(out_dir, job_id)
         _job_update(job_id, stage="Collecting files")
@@ -511,7 +740,7 @@ def run_download(job_id: str) -> None:
             _job_log(job_id, "Cancelled. Partial files removed.", "warn")
             return
         traceback.print_exc()
-        m = _friendly_error(e)
+        m = _friendly_error(e, " ".join(job.get("urls") or []))
         _job_update(job_id, status="error", stage="Failed", error=m)
         _job_log(job_id, m, "error")
 
