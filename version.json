@@ -1,6 +1,6 @@
 {
   "version": 12,
-  "apk_version": 14,
+  "apk_version": 15,
   "min_apk": 12,
   "files": [
     "index.html",

@@ -42,11 +42,22 @@ object NpTube : Downloader() {
     private fun job(id: String): java.util.concurrent.FutureTask<String?> {
         jobs.entries.removeAll { System.currentTimeMillis() - it.value.at > 600_000 }
         val new = Job(java.util.concurrent.FutureTask<String?> {
-            try { read(id) } catch (e: Throwable) { android.util.Log.w("5D", "fast read failed", e); null }
+            val t0 = System.currentTimeMillis()
+            fun secs() = (System.currentTimeMillis() - t0) / 1000.0
+            try {
+                read(id).also { note = if (it != null) "Engine: NewPipe, ${secs()}s" else "NewPipe had no usable streams (${secs()}s)" }
+            } catch (e: Throwable) {
+                android.util.Log.w("5D", "fast read failed", e)
+                note = "NewPipe failed (${secs()}s): ${e.javaClass.simpleName}: ${e.message?.take(200)}"
+                null
+            }
         })
         val old = jobs.putIfAbsent(id, new) ?: return new.task.also { t -> kotlin.concurrent.thread { t.run() } }
         return old.task
     }
+
+    /** What happened last, shown in the fetch log. */
+    @Volatile var note = ""
 
     fun prefetch(url: String) { VIDEO_ID.find(url)?.let { job(it.groupValues[1]) } }
 
@@ -61,8 +72,8 @@ object NpTube : Downloader() {
         val page = "https://www.youtube.com/watch?v=$id"
         val s = StreamInfo.getInfo(ServiceList.YouTube, page)
         if (s.duration <= 0) return null                                   // live: yt-dlp handles it
-        val audios = s.audioStreams.filter { usable(it) }
-        if (audios.mapNotNull { it.audioTrackId }.distinct().size > 1) return null   // dubbed tracks: yt-dlp
+        // dubbed videos share itags: ORIGINAL first, so it is the one kept for each itag
+        val audios = s.audioStreams.filter { usable(it) }.sortedByDescending { it.audioTrackType?.name == "ORIGINAL" }
         val formats = JSONArray()
         val seen = HashSet<Int>()
 

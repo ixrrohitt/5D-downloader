@@ -451,6 +451,17 @@ object Engine {
             if (extra.isNotEmpty()) r.addCommands(extra)
             return YoutubeDL.getInstance().execute(r).out
         }
+        // android_vr needs no JS challenge (QuickJS is the slow part) and takes no cookies
+        if (mode == "--no-playlist" && more.isEmpty() && YT_HOST.containsMatchIn(url)) try {
+            val r = YoutubeDLRequest(url)
+            r.addOption("-J"); r.addOption(mode); r.addOption("--no-warnings")
+            r.addCommands(commonArgs())
+            r.addCommands(listOf("--extractor-args", "youtube:player_client=android_vr;skip=translated_subs"))
+            val t0 = System.currentTimeMillis()
+            return YoutubeDL.getInstance().execute(r).out.also { NpTube.note += " → yt-dlp android_vr, ${(System.currentTimeMillis() - t0) / 1000}s" }
+        } catch (e: Exception) {
+            NpTube.note += " → android_vr failed, full yt-dlp"
+        }
         return try {
             go(emptyList())
         } catch (e: Exception) {
@@ -486,6 +497,7 @@ object Engine {
         if (!playlist) cachePut(u, raw) else plStore(u, raw)
         j.raw.put(raw)
         j.addLog("Metadata received.", "ok")
+        if (YT_HOST.containsMatchIn(u) && !playlist && NpTube.note.isNotEmpty()) j.addLog(NpTube.note)
         j.stage = "Ready"; j.progress = 100; j.status = "probe_done"
     }
 
