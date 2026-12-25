@@ -115,7 +115,7 @@ object NpTube : Downloader() {
         }
 
         return JSONObject()
-            .put("extractor", "youtube").put("extractor_key", "Youtube")
+            .put("_np", true).put("extractor", "youtube").put("extractor_key", "Youtube")
             .put("id", id).put("title", s.name).put("duration", s.duration).put("webpage_url", page)
             .put("thumbnail", s.thumbnails.maxByOrNull { it.height }?.url ?: "")
             .put("http_headers", JSONObject().put("User-Agent", UA))

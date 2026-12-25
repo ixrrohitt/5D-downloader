@@ -1922,6 +1922,17 @@ object Engine {
                     } else throw e
                 }
             }
+            // direct download first (starts at once); any problem falls through to yt-dlp
+            val info = t.info
+            if (info != null && !listMode && media == "video" && d.optString("video_format", "mp4") == "mp4") try {
+                t.engine = "direct ×8"
+                if (NpFast.grab(info, t.dir, res, t.fid, { j.cancel }, { j.paused })) return
+                t.engine = "yt-dlp"
+            } catch (e: Exception) {
+                if (j.cancel) throw Cancelled()
+                t.engine = "yt-dlp"
+                j.addLog("Direct download failed (${e.message?.take(80)}); using yt-dlp…", "warn")
+            }
             try { attempt(emptyList()) }
             catch (e: YoutubeDL.CanceledException) { throw e }
             catch (e: Exception) {
