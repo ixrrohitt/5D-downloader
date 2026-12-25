@@ -17,8 +17,8 @@ object NpFast {
     private const val CHUNK = 4L shl 20
 
     /** false = not something this can do (the caller then uses yt-dlp). */
-    fun grab(infoPath: String, dir: File, res: Int, fid: String, stop: () -> Boolean, paused: () -> Boolean): Boolean {
-        val info = JSONObject(File(infoPath).readText())
+    fun grab(infoFile: File, dir: File, res: Int, fid: String, stop: () -> Boolean, paused: () -> Boolean): Boolean {
+        val info = JSONObject(infoFile.readText())
         if (!info.optBoolean("_np")) return false
         val arr = info.getJSONArray("formats")
         val all = (0 until arr.length()).map { arr.getJSONObject(it) }
