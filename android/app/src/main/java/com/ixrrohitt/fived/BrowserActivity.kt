@@ -143,6 +143,8 @@ class BrowserActivity : Activity() {
                 if (!urlBox.hasFocus()) urlBox.setText(url ?: "")
                 reloadBtn.text = "\u2715"; refreshBar()
             }
+            // runs on YouTube's in-page navigation too: read the video before Download is tapped
+            override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) { url?.let { NpTube.prefetch(it) } }
             override fun onPageFinished(v: WebView, url: String?) { loading = false; reloadBtn.text = "\u21BB" }
         }
         web.webChromeClient = object : WebChromeClient() {

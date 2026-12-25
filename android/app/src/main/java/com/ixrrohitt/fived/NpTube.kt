@@ -35,12 +35,29 @@ object NpTube : Downloader() {
 
     private fun usable(s: Stream) = s.isUrl && s.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && s.format != null
 
-    fun dump(url: String): String? = try { read(url) } catch (e: Throwable) {
-        android.util.Log.w("5D", "fast read failed", e); null
+    private class Job(val task: java.util.concurrent.FutureTask<String?>) { val at = System.currentTimeMillis() }
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
+    /** One shared read per video: a tap joins the read the browser already started. Kept 10 minutes. */
+    private fun job(id: String): java.util.concurrent.FutureTask<String?> {
+        jobs.entries.removeAll { System.currentTimeMillis() - it.value.at > 600_000 }
+        val new = Job(java.util.concurrent.FutureTask<String?> {
+            try { read(id) } catch (e: Throwable) { android.util.Log.w("5D", "fast read failed", e); null }
+        })
+        val old = jobs.putIfAbsent(id, new) ?: return new.task.also { t -> kotlin.concurrent.thread { t.run() } }
+        return old.task
     }
 
-    private fun read(url: String): String? {
+    fun prefetch(url: String) { VIDEO_ID.find(url)?.let { job(it.groupValues[1]) } }
+
+    fun dump(url: String): String? {
         val id = VIDEO_ID.find(url)?.groupValues?.get(1) ?: return null
+        val out = job(id).get()
+        if (out == null) jobs.remove(id)
+        return out
+    }
+
+    private fun read(id: String): String? {
         val page = "https://www.youtube.com/watch?v=$id"
         val s = StreamInfo.getInfo(ServiceList.YouTube, page)
         if (s.duration <= 0) return null                                   // live: yt-dlp handles it
@@ -53,6 +70,8 @@ object NpTube : Downloader() {
             if (itag <= 0 || !seen.add(itag)) return null
             val o = JSONObject().put("format_id", itag.toString()).put("url", st.content)
                 .put("ext", st.format!!.suffix).put("protocol", "https").put("vcodec", v).put("acodec", a)
+                .put("http_headers", JSONObject().put("User-Agent", UA))
+                .put("downloader_options", JSONObject().put("http_chunk_size", 10485760))   // unchunked YouTube downloads get throttled
             if (bps > 0) o.put("tbr", bps / 1000.0)
             val len = st.itagItem?.contentLength ?: 0L
             if (len > 0) o.put("filesize", len)
@@ -85,7 +104,7 @@ object NpTube : Downloader() {
         }
 
         return JSONObject()
-            .put("_np", true)
+            .put("extractor", "youtube").put("extractor_key", "Youtube")
             .put("id", id).put("title", s.name).put("duration", s.duration).put("webpage_url", page)
             .put("thumbnail", s.thumbnails.maxByOrNull { it.height }?.url ?: "")
             .put("http_headers", JSONObject().put("User-Agent", UA))
