@@ -400,6 +400,7 @@ object Engine {
     private fun infoFileFor(jobId: String, k: Int, url: String): File? {
         if (url.startsWith("direct:") || url.startsWith("ytsearch")) return null
         val raw = cacheGet(url, 80 * 60_000L) ?: return null
+        if (raw.contains("\"_np\"")) return null   // not a yt-dlp info file: let the download extract itself
         if (raw.length > 12_000_000 || !raw.contains("\"formats\"")) return null
         return try {
             if (JSONObject(raw).has("entries")) null
@@ -433,6 +434,9 @@ object Engine {
     private fun plGet(u: String): List<PlEntry>? = synchronized(plCache) { plCache[u]?.takeIf { System.currentTimeMillis() - it.first < 3 * 3600_000L }?.second }
 
     private fun dump(url: String, mode: String, cookie0: String?, more: List<String> = emptyList(), flat: Boolean = false): String {
+        // fast path: one YouTube video, no cookies, nothing special asked
+        if (mode == "--no-playlist" && cookie0 == null && more.isEmpty() && hdrFor[url] == null && YT_HOST.containsMatchIn(url))
+            NpTube.dump(url)?.let { return it }
         val ck = cookie0?.let { copyCookie(it, "p" + UUID.randomUUID().toString().take(6)) }   // yt-dlp writes its cookie file back: never share one between processes
         try { return dump2(url, mode, ck ?: cookie0, cookie0, more, flat) } finally { ck?.let { File(it).delete() } }
     }
